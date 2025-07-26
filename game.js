@@ -212,6 +212,14 @@ class AIEscapeGame {
 
         try {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (this.recognition) {
+                try {
+                    this.recognition.stop();
+                } catch(e) {
+                    // Already stopped or never started
+                }
+            }
+            
             this.recognition = new SpeechRecognition();
             this.recognition.continuous = true;
             this.recognition.interimResults = false;
@@ -230,25 +238,34 @@ class AIEscapeGame {
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
-                if (event.error === 'no-speech') {
-                    setTimeout(() => this.recognition.start(), 1000);
+                if (event.error === 'no-speech' || event.error === 'audio-capture') {
+                    setTimeout(() => {
+                        if (this.isListening) {
+                            this.recognition.start();
+                        }
+                    }, 1000);
                 }
             };
             
             this.recognition.onend = () => {
                 if (this.isListening) {
                     try {
-                        this.recognition.start();
+                        if (this.recognition.state !== 'running') {
+                            this.recognition.start();
+                        }
                     } catch (e) {
-                        setTimeout(() => this.recognition.start(), 500);
+                        setTimeout(() => {
+                            if (this.isListening) {
+                                this.recognition.start();
+                            }
+                        }, 500);
                     }
                 }
             };
             
             this.isListening = true;
-            this.recognition.start();
             this.speechRecognitionReady = true;
-            console.log('Voice recognition started');
+            console.log('Voice recognition restarted');
         } catch (error) {
             console.error('Speech setup error:', error);
         }
@@ -442,18 +459,35 @@ class AIEscapeGame {
         if (!this.recognition) return;
         
         if (this.isListening) {
-            this.recognition.stop();
-            this.isListening = false;
-            document.getElementById('listening-indicator').textContent = '🔇 MUTED';
+            try {
+                this.recognition.stop();
+                this.isListening = false;
+                if (document.getElementById('listening-indicator')) {
+                    document.getElementById('listening-indicator').textContent = '🔇 MUTED';
+                }
+            } catch(e) {
+                console.log('Stop recognition error:', e);
+            }
         } else {
-            this.recognition.start();
-            this.isListening = true;
-            document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
+            try {
+                if (this.recognition.state === 'running') {
+                    return; // Already running
+                }
+                this.recognition.start();
+                this.isListening = true;
+                if (document.getElementById('listening-indicator')) {
+                    document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
+                }
+            } catch(e) {
+                console.log('Start recognition error:', e);
+                // Create new recognition instance
+                this.setupSpeechRecognition();
+            }
         }
     }
 
     handleInteraction(action) {
-        // Remove the hardcoded responses
+        // Remove hardcoded responses and use natural AI conversation
         const interactionPrompts = {
             examine_panel: "A player is examining the smart panel in the foyer. What do you say as the AI house?",
             listen_door: "A player is listening to the electromagnetic locks on the door. How do you respond?",
@@ -475,6 +509,7 @@ class AIEscapeGame {
 
         const prompt = interactionPrompts[action];
         if (prompt) {
+            // Let the AI generate natural responses based on the context
             this.handleNormalConversation(prompt);
         }
         
