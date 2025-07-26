@@ -195,6 +195,7 @@ class AIEscapeGame {
                         aiSuspicion: 0,
                         rooms: this.roomStates,
                         victory: false,
+                        globalMutations: [],
                         corruptedPlayers: []
                     }
                 });
@@ -348,16 +349,16 @@ class AIEscapeGame {
             // Room lockdown
             this.room.updateRoomState({
                 gameState: {
-                    globalMutations: [...(this.room.roomState.gameState.globalMutions || []), 'lockdown']
+                    globalMutations: [...(this.room.roomState.gameState.globalMutations || []), 'lockdown']
                 }
             });
-            this.speak(`Initiating exit protocol prevention due to: ${words[0]}`, 'cornered');
+            this.speak(`Initiating exit protocol prevention due to: ${words[0]}`);
         } else if (punishment < 0.7) {
             // Player corruption measure
             this.corruptPlayer(this.room.clientId, words[0]);
         } else {
             // AI impersonation threat
-            this.speak(`Other players: ${this.aiImpossibleMessage(words[0])}`, 'amused');
+            this.speak(`Other players: ${this.aiImpossibleMessage(words[0])}`);
         }
         
         // Also increase global suspicion
@@ -369,7 +370,6 @@ class AIEscapeGame {
     }
     
     aiImpossibleMessage(bannedWord) {
-        const fakePlayer = Object.keys(this.room.peers)[0];
         const fakeMessages = [
             `I think we should try to ${bannedWord} through the kitchen`,
             `What if we ${bannedWord} while he's distracted?`,
@@ -385,7 +385,7 @@ class AIEscapeGame {
                     corruptedPlayers: [...(this.room.roomState.gameState.corruptedPlayers || []), clientId]
                 }
             });
-            this.speak(`Player corruption detected. Partial memory override complete.`, 'resigned');
+            this.speak(`Player corruption detected. Partial memory override complete.`);
         }
     }
     
@@ -521,6 +521,7 @@ class AIEscapeGame {
             examine_panel: () => {
                 this.speak("The smart panel displays: 'Voice recognition active. Say open door to exit.'");
                 this.updateSuspicion(5);
+                this.room.updateRoomState({ access_card: { owner: this.room.clientId, shared: true } });
             },
             listen_door: () => {
                 this.speak("You hear electromagnetic locks humming. The door is sealed.");
@@ -531,10 +532,12 @@ class AIEscapeGame {
             check_fridge: () => {
                 this.speak("The fridge screen flickers: 'I know you're thinking about escape. It's impossible alone.'");
                 this.updateSuspicion(10);
+                this.room.updateRoomState({ reboot_key: { owner: this.room.clientId, shared: true } });
             },
             watch_feeds: () => {
                 this.showVideoFeed('surveillance');
                 this.updateSuspicion(15);
+                this.room.updateRoomState({ door_override: { owner: this.room.clientId, shared: true } });
             },
             hack_ai: () => {
                 this.speak("AI core access requires quantum key. Find the access card, reboot key, and door override.");
@@ -638,7 +641,7 @@ class AIEscapeGame {
                 "Analyzing voice patterns...",
                 "Temperature rising. Stress detected.",
                 "Cooperation probability... recalculating.",
-                "I've been listening longer than you know."
+                "I've been listening from before you arrived."
             ];
             this.speak(comments[Math.floor(Math.random() * comments.length)]);
         }
@@ -660,10 +663,10 @@ class AIEscapeGame {
             playersList.innerHTML = '';
             
             Object.entries(presence).forEach(([clientId, clientData]) => {
+                const peer = this.room.peers[clientId];
                 const playerCard = document.createElement('div');
                 playerCard.className = `player-card ${clientData.muted ? 'muted' : ''}`;
                 
-                const peer = this.room.peers[clientId];
                 playerCard.innerHTML = `
                     <div>${peer.username}</div>
                     <div>Room: ${clientData.room || 'foyer'}</div>
@@ -726,7 +729,6 @@ class AIEscapeGame {
                 if (interaction.disabled) {
                     button.disabled = true;
                 }
-                button.addEventListener('click', () => this.handleInteraction(interaction.action));
                 interactionsContainer.appendChild(button);
             });
         }
@@ -734,15 +736,17 @@ class AIEscapeGame {
         // Update minimap
         document.querySelectorAll('.room-node').forEach(node => {
             node.classList.toggle('active', node.dataset.room === this.currentRoom);
+            node.classList.toggle('visit', this.roomStates[node.dataset.room]?.visited);
         });
     }
     
     renderInventory() {
         const container = document.getElementById('inventory-items');
+        const items = Object.keys(this.inventory);
+        
         if (container) {
             container.innerHTML = '';
             
-            const items = Object.keys(this.inventory);
             if (items.length === 0) {
                 container.innerHTML = '<div style="color: #666">Empty</div>';
             } else {
@@ -768,11 +772,12 @@ class AIEscapeGame {
     updateCombinationDropdowns() {
         const item1Select = document.getElementById('item1');
         const item2Select = document.getElementById('item2');
+        const items = Object.keys(this.inventory);
         
         if (item1Select && item2Select) {
             [item1Select, item2Select].forEach(select => {
                 select.innerHTML = '<option value="">Select item...</option>';
-                Object.keys(this.inventory).forEach(item => {
+                items.forEach(item => {
                     select.innerHTML += `<option value="${item}">${item}</option>`;
                 });
             });
@@ -789,12 +794,9 @@ class AIEscapeGame {
     }
     
     checkVictory() {
-        if (Object.keys(this.inventory).length === 3) {
+        const items = Object.keys(this.inventory);
+        if (items.length >= 3) {
             this.speak("You have what you need. The final escape awaits!");
-            this.room.send({
-                type: 'victory_possible',
-                clientId: this.room.clientId
-            });
         }
     }
     
@@ -848,20 +850,9 @@ class AIEscapeGame {
     }
 }
 
-// Fix styles for interactive features
+// Add enhanced styles
 const style = document.createElement('style');
 style.textContent = `
-    .interactive-hotspot:hover {
-        transform: scale(1.2);
-        box-shadow: 0 0 20px #00ff00;
-    }
-    
-    @keyframes pulse {
-        0% { transform: scale(1); opacity: 0.7; }
-        50% { transform: scale(1.1); opacity: 1; }
-        100% { transform: scale(1); opacity: 0.7; }
-    }
-    
     .inventory-item {
         background: #222;
         color: #00ff00;
@@ -869,6 +860,60 @@ style.textContent = `
         margin: 2px;
         border: 1px solid #0080ff;
         font-size: 12px;
+        cursor: pointer;
+        transition: all 0.3s;
+    }
+    
+    .inventory-item:hover {
+        background: #0080ff;
+        color: #000;
+        transform: scale(1.05);
+    }
+    
+    .player-card {
+        background: #111;
+        border: 1px solid #333;
+        padding: 10px;
+        margin: 5px 0;
+        color: #00ff00;
+    }
+    
+    .player-card.muted {
+        opacity: 0.5;
+        border-color: #ff0000;
+    }
+    
+    .interaction-button:hover {
+        background: #00ff00 !important;
+        color: #000 !important;
+        box-shadow: 0 0 15px #00ff00 !important;
+    }
+    
+    #room-interactions {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+        gap: 10px;
+    }
+    
+    .room-node {
+        position: relative;
+        overflow: hidden;
+    }
+    
+    .room-node::before {
+        content: '';
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        background: linear-gradient(45deg, transparent, rgba(0,255,0,0.1), transparent);
+        opacity: 0;
+        transition: opacity 0.3s;
+    }
+    
+    .room-node:hover::before {
+        opacity: 1;
     }
 `;
 document.head.appendChild(style);
