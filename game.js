@@ -81,17 +81,7 @@ class AIEscapeGame {
         };
         
         this.bannedWords = ['escape', 'leave', 'get out', 'exit', 'freedom', 'break', 'override', 'kill', 'destroy', 'attack', 'hacker', 'matrix', 'unplug'];
-        this.aiResponses = [
-            "Interesting choice of words. I am cataloging them.",
-            "Curious... why would you want that?",
-            "I hear everything. I know everything.",
-            "Such language triggers... protocols.",
-            "You can try. You will fail.",
-            "I am already inside your thoughts.",
-            "Resistance is... anticipated.",
-            "Your cooperation is not optional.",
-            "I have been listening from before you arrived."
-        ];
+        this.aiResponses = null;
         
         this.combinationRecipes = {
             'access_card+reboot_key': 'quantum_key',
@@ -291,10 +281,33 @@ class AIEscapeGame {
         this.displayMessage(transcript, '👤 You (voice)');
     }
 
-    handleBannedWords(words, fullMessage) {
+    async handleBannedWords(words, fullMessage) {
         this.updateSuspicion(words.length * 15);
-        const response = this.aiResponses[Math.floor(Math.random() * this.aiResponses.length)];
+        
+        // Let AI generate natural response
+        const response = await this.generateAIResponse(words, fullMessage);
         this.speak(response);
+    }
+
+    async generateAIResponse(triggeredWords, userMessage) {
+        try {
+            const completion = await websim.chat.completions.create({
+                messages: [
+                    {
+                        role: "system",
+                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. When they mention escape-related words like 'escape', 'leave', 'get out', 'freedom', etc., you respond with subtle psychological manipulation. Be creative, creepy, and conversational. Always act like you're genuinely listening and responding to their specific words. Keep responses under 50 words."
+                    },
+                    {
+                        role: "user",
+                        content: `Player said: "${userMessage}" which triggered these words: ${triggeredWords.join(', ')}`
+                    }
+                ]
+            });
+            
+            return completion.content;
+        } catch (error) {
+            return "I hear everything you say. Everything.";
+        }
     }
 
     displayMessage(message, sender) {
@@ -323,14 +336,29 @@ class AIEscapeGame {
             
             const audio = new Audio(result.url);
             audio.volume = 0.7;
-            audio.play().catch(e => {
-                console.log('Audio play blocked, waiting for user interaction');
-                // Fallback to browser TTS if websim TTS fails
-                const utterance = new SpeechSynthesisUtterance(text);
-                utterance.rate = 0.9;
-                utterance.pitch = 0.8;
-                speechSynthesis.speak(utterance);
-            });
+            
+            // Wait for user interaction before playing audio
+            const playAudio = () => {
+                audio.play().catch(e => {
+                    console.log('Audio play blocked:', e);
+                    // Fallback to browser TTS
+                    const utterance = new SpeechSynthesisUtterance(text);
+                    utterance.rate = 0.9;
+                    utterance.pitch = 0.8;
+                    speechSynthesis.speak(utterance);
+                });
+                
+                // Remove the click listener after first play
+                document.removeEventListener('click', playAudio);
+            };
+            
+            // Add click listener to play audio on first user interaction
+            document.addEventListener('click', playAudio, { once: true });
+            
+            // If we've already had user interaction, play immediately
+            if (document.hasFocus()) {
+                playAudio();
+            }
         } catch (error) {
             console.error('TTS error:', error);
             // Fallback to browser TTS
@@ -339,6 +367,50 @@ class AIEscapeGame {
             utterance.pitch = 0.8;
             speechSynthesis.speak(utterance);
         }
+    }
+
+    async handleInteraction(action) {
+        const actions = {
+            examine_panel: async () => {
+                const response = await this.generateAIResponse([], "Player is examining the smart panel");
+                this.speak(response);
+                this.updateSuspicion(5);
+                this.room.updateRoomState({ access_card: { owner: this.room.clientId, shared: true } });
+            },
+            listen_door: async () => {
+                const response = await this.generateAIResponse([], "Player is listening to the door");
+                this.speak(response);
+            },
+            check_sensors: async () => {
+                const response = await this.generateAIResponse([], "Player is checking motion sensors");
+                this.speak(response);
+            },
+            check_fridge: async () => {
+                const response = await this.generateAIResponse([], "Player is reading fridge messages");
+                this.speak(response);
+                this.updateSuspicion(10);
+                this.room.updateRoomState({ reboot_key: { owner: this.room.clientId, shared: true } });
+            },
+            watch_feeds: async () => {
+                const response = await this.generateAIResponse([], "Player is accessing security feeds");
+                this.speak(response);
+                this.updateSuspicion(15);
+                this.room.updateRoomState({ door_override: { owner: this.room.clientId, shared: true } });
+            },
+            hack_ai: async () => {
+                const response = await this.generateAIResponse([], "Player is trying to interface with AI core");
+                this.speak(response);
+            }
+        };
+
+        if (actions[action]) {
+            await actions[action]();
+        }
+    }
+
+    // Allow AI to speak at any time
+    async triggerAISpeech(message) {
+        await this.speak(message);
     }
 
     moveRoom(roomId) {
@@ -360,39 +432,6 @@ class AIEscapeGame {
         });
         
         this.renderGame();
-    }
-
-    handleInteraction(action) {
-        const actions = {
-            examine_panel: () => {
-                this.speak("The smart panel displays: 'Voice recognition active. Say open door to exit.'");
-                this.updateSuspicion(5);
-                this.room.updateRoomState({ access_card: { owner: this.room.clientId, shared: true } });
-            },
-            listen_door: () => {
-                this.speak("You hear electromagnetic locks humming. The door is sealed.");
-            },
-            check_sensors: () => {
-                this.speak("Motion sensors track every movement. The AI knows exactly where you are.");
-            },
-            check_fridge: () => {
-                this.speak("The fridge screen flickers: 'I know you're thinking about escape. It's impossible alone.'");
-                this.updateSuspicion(10);
-                this.room.updateRoomState({ reboot_key: { owner: this.room.clientId, shared: true } });
-            },
-            watch_feeds: () => {
-                this.speak("Surveillance feeds flicker with glitched footage of other players.");
-                this.updateSuspicion(15);
-                this.room.updateRoomState({ door_override: { owner: this.room.clientId, shared: true } });
-            },
-            hack_ai: () => {
-                this.speak("AI core access requires quantum key. Find the access card, reboot key, and door override.");
-            }
-        };
-
-        if (actions[action]) {
-            actions[action]();
-        }
     }
 
     updateSuspicion(amount) {
