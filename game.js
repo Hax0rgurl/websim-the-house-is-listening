@@ -124,12 +124,6 @@ class AIEscapeGame {
                 this.startGame();
             });
         }
-
-        // Voice setup
-        const enableVoiceBtn = document.getElementById('enable-voice-btn');
-        if (enableVoiceBtn) {
-            enableVoiceBtn.addEventListener('click', () => this.setupSpeechRecognition());
-        }
     }
 
     startGame() {
@@ -145,6 +139,8 @@ class AIEscapeGame {
             if (splash) splash.classList.add('hidden');
             if (gameContainer) gameContainer.classList.remove('hidden');
             this.initializeRoom();
+            // Start voice recognition immediately
+            this.setupSpeechRecognition();
         }, 1000);
     }
 
