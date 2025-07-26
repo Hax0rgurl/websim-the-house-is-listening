@@ -293,38 +293,45 @@ class AIEscapeGame {
             }
             
             this.recognition = new SpeechRecognition();
-            this.recognition.continuous = true; // Keep listening
+            this.recognition.continuous = false;
             this.recognition.interimResults = false;
             this.recognition.lang = 'en-US';
             
-            // Fix: Proper state management
+            // Fix: Proper state management with debouncing
+            let lastProcessed = 0;
+            
             this.recognition.onresult = (event) => {
-                if (!this.isListening) return;
+                const now = Date.now();
+                if (now - lastProcessed < 1000) return;
+                lastProcessed = now;
                 
                 const transcript = event.results[event.results.length - 1][0].transcript;
                 console.log('Voice input:', transcript);
                 
-                // Send to chat
-                this.sendVoiceMessage(transcript);
-                
                 // Process with AI
                 this.processMessage(transcript);
+                
+                // Broadcast to other players
+                this.broadcastMessage(transcript);
             };
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
-                // Don't auto-restart on error
+                if (event.error === 'network' || event.error === 'not-allowed') {
+                    this.isListening = false;
+                    this.updateVoiceIndicator();
+                }
             };
             
             this.recognition.onend = () => {
-                // Only restart if we want to keep listening
+                // Only restart if we're supposed to be listening
                 if (this.isListening) {
                     setTimeout(() => {
-                        if (this.isListening) {
+                        if (this.isListening && !this.isSpeaking) {
                             try {
                                 this.recognition.start();
                             } catch(e) {
-                                console.log('Restart failed:', e);
+                                // Already started or other error
                             }
                         }
                     }, 100);
@@ -336,35 +343,6 @@ class AIEscapeGame {
         } catch (error) {
             console.error('Speech setup error:', error);
         }
-    }
-
-    sendVoiceMessage(message) {
-        if (!this.room) return;
-        
-        const currentMessages = this.room.roomState?.gameState?.chatMessages || [];
-        const newMessage = {
-            id: Date.now() + Math.random(),
-            message: message,
-            username: this.room.peers[this.room.clientId]?.username || 'Player',
-            timestamp: Date.now(),
-            clientId: this.room.clientId,
-            type: 'voice'
-        };
-        
-        this.room.updateRoomState({
-            gameState: {
-                ...this.room.roomState.gameState,
-                chatMessages: [...currentMessages, newMessage].slice(-50)
-            }
-        });
-        
-        // Broadcast to all players
-        this.room.send({
-            type: 'voice_message',
-            message: message,
-            username: this.room.peers[this.room.clientId]?.username || 'Player',
-            clientId: this.room.clientId
-        });
     }
 
     setupEventListeners() {
@@ -515,15 +493,6 @@ class AIEscapeGame {
             normalizedMessage.includes(word));
         
         // Generate AI response
-        this.generateAIResponse(message);
-        
-        // Update suspicion
-        if (triggeredWords.length > 0) {
-            this.updateSuspicion(triggeredWords.length * 10);
-        }
-    }
-
-    async generateAIResponse(message) {
         try {
             const completion = await websim.chat.completions.create({
                 messages: [
@@ -536,9 +505,11 @@ class AIEscapeGame {
             });
             
             const aiResponse = completion.content;
+            
+            // AI speaks using TTS
             this.speak(aiResponse);
             
-            // Add to chat
+            // Add AI response to chat
             const currentMessages = this.room.roomState?.gameState?.chatMessages || [];
             const aiMessage = {
                 id: Date.now() + Math.random(),
@@ -555,6 +526,19 @@ class AIEscapeGame {
                     chatMessages: [...currentMessages, aiMessage]
                 }
             });
+            
+            // Broadcast AI response
+            this.room.send({
+                type: 'chat_event',
+                message: aiResponse,
+                username: 'AI',
+                clientId: 'AI'
+            });
+            
+            // Update suspicion if banned words
+            if (triggeredWords.length > 0) {
+                this.updateSuspicion(triggeredWords.length * 10);
+            }
             
         } catch (error) {
             console.error('AI response error:', error);
@@ -645,27 +629,26 @@ class AIEscapeGame {
             this.setupSpeechRecognition();
         }
 
+        // Fix: Properly check state before toggling
         if (this.isListening) {
             this.isListening = false;
             try { 
                 this.recognition.stop(); 
             } catch(e) {}
-            document.getElementById('listening-indicator').textContent = '🔇 MUTED';
-            document.getElementById('toggle-voice-btn').textContent = '🎤 Enable Voice';
         } else {
             this.isListening = true;
-            try { 
-                this.recognition.start(); 
+            try {
+                // Ensure recognition is not already running
+                if (this.recognition && this.recognition.state !== 'listening') {
+                    this.recognition.start();
+                }
             } catch(e) {
-                console.log('Start failed, recreating...');
-                this.setupSpeechRecognition();
-                setTimeout(() => {
-                    if (this.recognition) this.recognition.start();
-                }, 100);
+                console.error('Recognition start error:', e);
+                this.isListening = false;
             }
-            document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
-            document.getElementById('toggle-voice-btn').textContent = '🔇 Mute Voice';
         }
+        
+        this.updateVoiceIndicator();
     }
 
     updateVoiceIndicator() {
@@ -899,6 +882,7 @@ class AIEscapeGame {
         const messagesContainer = document.getElementById('chat-messages');
         if (!messagesContainer) return;
         
+        // Clear and re-render
         messagesContainer.innerHTML = '';
         
         messages.forEach(({ message, username, clientId }) => {
@@ -910,6 +894,7 @@ class AIEscapeGame {
             
             messageDiv.innerHTML = `<span class="sender">${senderName}:</span> ${message}`;
             
+            // Style AI messages differently
             if (clientId === 'AI') {
                 messageDiv.classList.add('ai-msg');
             }
