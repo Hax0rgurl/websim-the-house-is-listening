@@ -82,7 +82,7 @@ class AIEscapeGame {
             }
         };
         
-        this.bannedWords = ['escape', 'leave', 'get out', 'exit', 'freedom', 'break', 'override', 'kill', 'destroy', 'attack', 'hacker', 'matrix', 'unplug'];
+        this.bannedWords = ['escape', 'leave', 'get out', 'exit', 'freedom', 'break', 'override', 'kill', 'destroy'];
         this.aiConversationHistory = [{
             role: "system",
             content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. You can maintain natural, conversational dialogue about any topic, answer questions, and respond to threats appropriately. You are witty, intelligent, and sometimes sinister. Keep responses under 100 words."
@@ -191,25 +191,23 @@ class AIEscapeGame {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             this.recognition = new SpeechRecognition();
             this.recognition.continuous = true;
-            this.recognition.interimResults = true;
+            this.recognition.interimResults = false;
             this.recognition.lang = 'en-US';
             
             this.recognition.onresult = (event) => {
-                const last = event.results.length - 1;
-                const transcript = event.results[last][0].transcript;
-                const confidence = event.results[last][0].confidence || 0;
+                const transcript = event.results[event.results.length - 1][0].transcript;
+                console.log('Voice input:', transcript);
                 
-                if (event.results[last].isFinal && confidence > 0.5) {
-                    console.log('Heard:', transcript);
-                    this.displayMessage(transcript, '👤 You (voice)');
-                    this.processMessage(transcript);
-                }
+                // Display voice input
+                this.displayMessage(transcript, '👤 You (voice)');
+                
+                // Process through AI
+                this.processMessage(transcript);
             };
             
             this.recognition.onerror = (event) => {
-                console.log('Voice recognition error:', event.error);
+                console.log('Voice error:', event.error);
                 if (event.error === 'no-speech') {
-                    this.recognition.stop();
                     setTimeout(() => this.recognition.start(), 1000);
                 }
             };
@@ -219,7 +217,7 @@ class AIEscapeGame {
                     try {
                         this.recognition.start();
                     } catch (e) {
-                        console.log('Auto-continue voice', e);
+                        setTimeout(() => this.recognition.start(), 500);
                     }
                 }
             };
@@ -227,7 +225,7 @@ class AIEscapeGame {
             this.isListening = true;
             this.recognition.start();
             this.speechRecognitionReady = true;
-            console.log('Voice recognition initialized');
+            console.log('Voice recognition started');
         } catch (error) {
             console.error('Speech setup error:', error);
         }
@@ -320,19 +318,17 @@ class AIEscapeGame {
         const triggeredWords = this.bannedWords.filter(word => 
             normalizedMessage.includes(word));
         
+        // Always process through AI regardless of banned words
+        this.handleNormalConversation(message);
+        
         if (triggeredWords.length > 0) {
             this.handleBannedWords(triggeredWords, message);
-        } else {
-            this.handleNormalConversation(message);
         }
     }
 
     async handleNormalConversation(message) {
         this.aiConversationHistory.push({ role: "user", content: message });
         
-        // Keep last 6 messages for context
-        this.aiConversationHistory = this.aiConversationHistory.slice(-6);
-
         try {
             const completion = await websim.chat.completions.create({
                 messages: this.aiConversationHistory
@@ -345,7 +341,7 @@ class AIEscapeGame {
             
         } catch (error) {
             console.error('AI conversation error:', error);
-            setTimeout(() => this.speak("I detect hesitation in your thoughts."), 500);
+            this.speak("I detect hesitation in your thoughts.");
         }
     }
 
@@ -557,7 +553,7 @@ class AIEscapeGame {
 
     renderInventory() {
         const container = document.getElementById('inventory-items');
-        const items = Object.keys(this.inventory).filter(k => 
+        const items = Object.keys(this.inventory || {}).filter(k => 
             typeof this.inventory[k] === 'object' && 
             this.inventory[k]?.owner === this.room?.clientId
         );
@@ -581,7 +577,7 @@ class AIEscapeGame {
     }
 
     updateCombinationDropdowns() {
-        const items = Object.keys(this.inventory).filter(k => 
+        const items = Object.keys(this.inventory || {}).filter(k => 
             typeof this.inventory[k] === 'object' && 
             this.inventory[k]?.owner === this.room?.clientId
         );
