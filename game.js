@@ -185,7 +185,7 @@ class AIEscapeGame {
             
             // Set up speech recognition
             this.setupSpeechRecognition();
-
+            
             // Initialize room state with proper structure
             this.room.updateRoomState({
                 gameState: {
@@ -293,18 +293,11 @@ class AIEscapeGame {
             }
             
             this.recognition = new SpeechRecognition();
-            this.recognition.continuous = false;
+            this.recognition.continuous = true;
             this.recognition.interimResults = false;
             this.recognition.lang = 'en-US';
             
-            // Fix: Proper state management with debouncing
-            let lastProcessed = 0;
-            
             this.recognition.onresult = (event) => {
-                const now = Date.now();
-                if (now - lastProcessed < 1000) return;
-                lastProcessed = now;
-                
                 const transcript = event.results[event.results.length - 1][0].transcript;
                 console.log('Voice input:', transcript);
                 
@@ -317,24 +310,21 @@ class AIEscapeGame {
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
-                if (event.error === 'network' || event.error === 'not-allowed') {
-                    this.isListening = false;
-                    this.updateVoiceIndicator();
-                }
+                // Don't auto-restart on error, let user control it
             };
             
             this.recognition.onend = () => {
-                // Only restart if we're supposed to be listening
-                if (this.isListening) {
+                // Only restart if explicitly enabled
+                if (this.isListening && !this.isSpeaking) {
                     setTimeout(() => {
-                        if (this.isListening && !this.isSpeaking) {
+                        if (this.isListening && this.recognition) {
                             try {
                                 this.recognition.start();
                             } catch(e) {
-                                // Already started or other error
+                                console.log('Restart failed:', e);
                             }
                         }
-                    }, 100);
+                    }, 500);
                 }
             };
             
@@ -625,30 +615,31 @@ class AIEscapeGame {
     }
 
     async toggleVoiceRecognition() {
-        if (!this.recognition) {
+        if (!this.recognition || !this.speechRecognitionReady) {
             this.setupSpeechRecognition();
+            return;
         }
 
-        // Fix: Properly check state before toggling
         if (this.isListening) {
             this.isListening = false;
             try { 
                 this.recognition.stop(); 
             } catch(e) {}
+            document.getElementById('listening-indicator').textContent = '🔇 MUTED';
         } else {
             this.isListening = true;
-            try {
-                // Ensure recognition is not already running
-                if (this.recognition && this.recognition.state !== 'listening') {
-                    this.recognition.start();
-                }
+            try { 
+                this.recognition.start(); 
             } catch(e) {
-                console.error('Recognition start error:', e);
-                this.isListening = false;
+                console.log('Start failed:', e);
+                setTimeout(() => {
+                    if (this.isListening && this.recognition) {
+                        this.recognition.start();
+                    }
+                }, 100);
             }
+            document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
         }
-        
-        this.updateVoiceIndicator();
     }
 
     updateVoiceIndicator() {
