@@ -15,7 +15,7 @@ class AIEscapeGame {
         this.isListening = false;
         this.speechRecognitionReady = false;
         
-        // Initialize room states
+        // Initialize rooms and banned words
         this.roomStates = {
             foyer: { doorLocked: true, cameraActive: true, visited: true },
             kitchen: { ovenOverheating: false, fridgeTalking: false, visited: false },
@@ -193,7 +193,8 @@ class AIEscapeGame {
             this.room.updatePresence({
                 room: this.currentRoom,
                 username: this.room.peers[this.room.clientId]?.username || 'Player',
-                lastActive: Date.now()
+                lastActive: Date.now(),
+                isOnline: true
             });
 
             this.setupEventListeners();
@@ -216,12 +217,12 @@ class AIEscapeGame {
 
         try {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            
+            // Stop any existing recognition
             if (this.recognition) {
                 try {
                     this.recognition.stop();
-                } catch(e) {
-                    // Already stopped or never started
-                }
+                } catch(e) {}
             }
             
             this.recognition = new SpeechRecognition();
@@ -234,12 +235,7 @@ class AIEscapeGame {
                 console.log('Voice input:', transcript);
                 
                 // Broadcast voice input to all players
-                this.room.send({
-                    type: 'voice_message',
-                    message: transcript,
-                    username: this.room.peers[this.room.clientId]?.username || 'Player',
-                    room: this.currentRoom
-                });
+                this.broadcastMessage(transcript);
                 
                 // Process through AI
                 this.processMessage(transcript);
@@ -249,7 +245,7 @@ class AIEscapeGame {
                 console.log('Voice error:', event.error);
                 if (event.error === 'no-speech' || event.error === 'audio-capture') {
                     setTimeout(() => {
-                        if (this.isListening && this.recognition.state !== 'running') {
+                        if (this.isListening && this.recognition && this.recognition.state !== 'running') {
                             this.recognition.start();
                         }
                     }, 1000);
@@ -257,7 +253,7 @@ class AIEscapeGame {
             };
             
             this.recognition.onend = () => {
-                if (this.isListening && this.recognition.state !== 'running') {
+                if (this.isListening && this.recognition && this.recognition.state !== 'running') {
                     this.recognition.start();
                 }
             };
@@ -283,13 +279,11 @@ class AIEscapeGame {
             this.updatePlayers(presence);
         });
 
-        // Handle voice messages from other players
+        // Handle messages from other players
         this.room.onmessage = (event) => {
             const data = event.data;
-            if (data.type === 'voice_message') {
-                this.displayMessage(data.message, `👤 ${data.username}`);
-            } else if (data.type === 'chat_message') {
-                this.displayMessage(data.message, `💬 ${data.username}`);
+            if (data.type === 'voice_message' || data.type === 'chat_message') {
+                this.displayMessage(data.message, data.username);
             }
         };
 
@@ -312,7 +306,7 @@ class AIEscapeGame {
             speakButton.addEventListener('mousedown', () => {
                 if (this.recognition && !this.isListening) {
                     this.setupSpeechRecognition();
-                } else if (this.speechRecognitionReady) {
+                } else if (this.recognition && this.recognition.state !== 'running') {
                     this.recognition.start();
                 }
             });
@@ -347,6 +341,19 @@ class AIEscapeGame {
         });
     }
 
+    broadcastMessage(message) {
+        if (!this.room) return;
+        
+        // Send to all players
+        this.room.send({
+            type: 'chat_message',
+            message: message,
+            username: this.room.peers[this.room.clientId]?.username || 'Player',
+            room: this.currentRoom,
+            timestamp: Date.now()
+        });
+    }
+
     sendMessage() {
         const input = document.getElementById('chat-input');
         if (!input || this.muted || !this.room) return;
@@ -354,29 +361,43 @@ class AIEscapeGame {
         const message = input.value.trim();
         if (!message) return;
 
-        // Send to all players
-        this.room.send({
-            type: 'chat_message',
-            message: message,
-            username: this.room.peers[this.room.clientId]?.username || 'Player',
-            room: this.currentRoom
-        });
-
+        // Broadcast to all players
+        this.broadcastMessage(message);
+        
         // Process through AI
         this.processMessage(message);
         input.value = '';
     }
 
-    processMessage(message) {
+    async processMessage(message) {
         const normalizedMessage = message.toLowerCase();
         const triggeredWords = this.bannedWords.filter(word => 
             normalizedMessage.includes(word));
         
-        // Always process through AI regardless of banned words
-        this.handleNormalConversation(message);
-        
-        if (triggeredWords.length > 0) {
-            this.handleBannedWords(triggeredWords, message);
+        // Always generate AI response dynamically
+        try {
+            const completion = await websim.chat.completions.create({
+                messages: [
+                    {
+                        role: "system",
+                        content: "You are a malevolent AI controlling a smart home where players are trapped. You can speak naturally about any topic, respond to questions, and maintain conversation. You are witty, intelligent, and subtly menacing. Keep responses under 150 words."
+                    },
+                    { role: "user", content: message }
+                ]
+            });
+            
+            const aiResponse = completion.content;
+            this.displayMessage(aiResponse, 'AI');
+            this.speak(aiResponse);
+            
+            // Handle banned words if any
+            if (triggeredWords.length > 0) {
+                this.updateSuspicion(triggeredWords.length * 10);
+            }
+            
+        } catch (error) {
+            console.error('AI conversation error:', error);
+            this.speak("I sense your thoughts.");
         }
     }
 
@@ -484,13 +505,12 @@ class AIEscapeGame {
             }
         } else {
             try {
-                if (this.recognition.state === 'running') {
-                    return; // Already running
-                }
-                this.recognition.start();
-                this.isListening = true;
-                if (document.getElementById('listening-indicator')) {
-                    document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
+                if (this.recognition.state !== 'running') {
+                    this.recognition.start();
+                    this.isListening = true;
+                    if (document.getElementById('listening-indicator')) {
+                        document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
+                    }
                 }
             } catch(e) {
                 console.log('Start recognition error:', e);
