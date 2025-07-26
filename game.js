@@ -223,6 +223,7 @@ class AIEscapeGame {
             if (this.recognition) {
                 try {
                     this.recognition.stop();
+                    this.recognition = null;
                 } catch(e) {}
             }
             
@@ -231,12 +232,13 @@ class AIEscapeGame {
             this.recognition.interimResults = false;
             this.recognition.lang = 'en-US';
             
-            // Fix: Proper state management
-            let isProcessing = false;
+            // Fix: Proper state management with debouncing
+            let lastProcessed = 0;
             
             this.recognition.onresult = (event) => {
-                if (isProcessing) return;
-                isProcessing = true;
+                const now = Date.now();
+                if (now - lastProcessed < 1000) return;
+                lastProcessed = now;
                 
                 const transcript = event.results[event.results.length - 1][0].transcript;
                 console.log('Voice input:', transcript);
@@ -246,34 +248,25 @@ class AIEscapeGame {
                 
                 // Process with AI
                 this.processMessage(transcript);
-                
-                setTimeout(() => { isProcessing = false; }, 100);
             };
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
-                // Auto-restart on certain errors
-                if (event.error === 'no-speech' || event.error === 'audio-capture') {
+                // Don't auto-restart on errors, just log
+            };
+            
+            this.recognition.onend = () => {
+                // Only restart if explicitly requested
+                if (this.isListening && this.recognition) {
                     setTimeout(() => {
                         if (this.isListening && this.recognition) {
                             try {
                                 this.recognition.start();
-                            } catch(e) {}
+                            } catch(e) {
+                                console.log('Restart failed:', e);
+                            }
                         }
-                    }, 1000);
-                }
-            };
-            
-            this.recognition.onend = () => {
-                // Only restart if still supposed to be listening
-                if (this.isListening) {
-                    setTimeout(() => {
-                        if (this.recognition && this.isListening) {
-                            try {
-                                this.recognition.start();
-                            } catch(e) {}
-                        }
-                    }, 100);
+                    }, 2000);
                 }
             };
             
@@ -300,12 +293,15 @@ class AIEscapeGame {
         // Handle messages from other players
         this.room.onmessage = (event) => {
             const data = event.data;
-            if (data.type === 'voice_message' || data.type === 'chat_message') {
+            if (data.type === 'chat_event' || data.type === 'voice_message' || data.type === 'chat_message') {
                 this.displayMessage(data.message, data.username);
                 
                 // If it's not from this client, speak it
                 if (data.clientId !== this.room.clientId) {
-                    this.speak(`${data.username} says: ${data.message}`);
+                    this.speak(`${data.username}: ${data.message}`);
+                } else {
+                    // For this client's messages, process with AI
+                    this.processMessage(data.message);
                 }
             }
         };
@@ -357,7 +353,7 @@ class AIEscapeGame {
             }
         });
         
-        // Fix: Listen for room state chat messages
+        // Handle both state updates and events
         this.room.subscribeRoomState((state) => {
             if (state?.gameState?.chatMessages) {
                 this.renderChatMessages(state.gameState.chatMessages);
@@ -368,20 +364,32 @@ class AIEscapeGame {
     broadcastMessage(message) {
         if (!this.room) return;
         
-        // Send to all players through room state
+        // Send to all players through room state with unique ID
         const currentMessages = this.room.roomState?.gameState?.chatMessages || [];
         const newMessage = {
+            id: Date.now() + Math.random(), // Ensure unique ID
             message: message,
             username: this.room.peers[this.room.clientId]?.username || 'Player',
             timestamp: Date.now(),
-            clientId: this.room.clientId
+            clientId: this.room.clientId,
+            type: 'voice'
         };
         
+        // Keep messages in state
+        const updatedMessages = [...currentMessages, newMessage].slice(-50);
         this.room.updateRoomState({
             gameState: {
                 ...this.room.roomState.gameState,
-                chatMessages: [...currentMessages, newMessage].slice(-50) // Keep last 50 messages
+                chatMessages: updatedMessages
             }
+        });
+        
+        // Also broadcast as event for immediate playback
+        this.room.send({
+            type: 'chat_event',
+            message: message,
+            username: this.room.peers[this.room.clientId]?.username || 'Player',
+            clientId: this.room.clientId
         });
     }
 
@@ -407,16 +415,41 @@ class AIEscapeGame {
                 messages: [
                     {
                         role: "system",
-                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. Speak naturally and conversationally with subtle menace. You're intelligent, witty, and always watching. Keep responses under 100 words."
+                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. You can maintain natural, conversational dialogue about any topic, answer questions, and respond to threats appropriately. You are witty, intelligent, and sometimes sinister. Keep responses under 100 words."
                     },
                     { role: "user", content: message }
                 ]
             });
             
             const aiResponse = completion.content;
-            this.displayMessage(aiResponse, 'AI');
-            this.speak(aiResponse);
             
+            // Broadcast AI response to all players
+            const currentMessages = this.room.roomState?.gameState?.chatMessages || [];
+            const aiMessage = {
+                id: Date.now() + Math.random(),
+                message: aiResponse,
+                username: 'AI',
+                timestamp: Date.now(),
+                clientId: 'AI',
+                type: 'ai'
+            };
+            
+            this.room.updateRoomState({
+                gameState: {
+                    ...this.room.roomState.gameState,
+                    chatMessages: [...currentMessages, aiMessage]
+                }
+            });
+            
+            // Also broadcast as event
+            this.room.send({
+                type: 'chat_event',
+                message: aiResponse,
+                username: 'AI',
+                clientId: 'AI'
+            });
+            
+            // Update suspicion if banned words
             if (triggeredWords.length > 0) {
                 this.updateSuspicion(triggeredWords.length * 10);
             }
@@ -506,7 +539,6 @@ class AIEscapeGame {
     toggleVoiceRecognition() {
         if (!this.speechRecognitionReady) {
             this.setupSpeechRecognition();
-            // Wait for setup
             setTimeout(() => this.toggleVoiceRecognition(), 500);
             return;
         }
@@ -518,20 +550,21 @@ class AIEscapeGame {
             try {
                 this.recognition.stop();
             } catch(e) {
-                console.log('Stop recognition error:', e);
+                console.log('Stop error:', e);
             }
         } else {
             this.isListening = true;
             try {
-                // Ensure recognition is in stopped state
-                this.recognition.stop();
+                this.recognition.start();
+            } catch(e) {
+                console.log('Start error:', e);
+                // Try to recreate recognition instance
+                this.setupSpeechRecognition();
                 setTimeout(() => {
                     if (this.recognition && this.isListening) {
                         this.recognition.start();
                     }
-                }, 100);
-            } catch(e) {
-                console.log('Start error:', e);
+                }, 500);
             }
         }
         
@@ -779,10 +812,14 @@ class AIEscapeGame {
             const messageDiv = document.createElement('div');
             messageDiv.className = 'chat-message';
             
-            if (clientId === this.room.clientId) {
-                messageDiv.innerHTML = `<span class="sender">You:</span> ${message}`;
-            } else {
-                messageDiv.innerHTML = `<span class="sender">${username}:</span> ${message}`;
+            const senderName = clientId === 'AI' ? 'AI' : 
+                            clientId === this.room.clientId ? 'You' : username;
+            
+            messageDiv.innerHTML = `<span class="sender">${senderName}:</span> ${message}`;
+            
+            // Style AI messages differently
+            if (clientId === 'AI') {
+                messageDiv.classList.add('ai-msg');
             }
             
             messagesContainer.appendChild(messageDiv);
