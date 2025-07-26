@@ -429,7 +429,7 @@ class AIEscapeGame {
             // Room lockdown
             this.room.updateRoomState({
                 gameState: {
-                    globalMutations: [...(this.room.roomState.gameState.globalMutations || []), 'lockdown']
+                    globalMutations: [...(this.room.roomState.gameState.globalMutions || []), 'lockdown']
                 }
             });
             this.speak(`Initiating exit protocol prevention due to: ${words[0]}`, 'cornered');
