@@ -281,12 +281,16 @@ body.glitched {
     font-weight: bold;
 }
 
-.chat-message .muted {
+.chat-message.ai-msg .sender {
+    color: #ff0080;
+}
+
+.chat-message.muted {
     color: #666;
     font-style: italic;
 }
 
-.chat-message .ai-msg {
+.chat-message.ai-msg {
     color: #ff0080;
     border-left: 2px solid #ff0080;
     padding-left: 10px;
