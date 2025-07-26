@@ -210,87 +210,6 @@ class AIEscapeGame {
         }
     }
 
-    async initEnhancedFeatures() {
-        // Remove ambient audio due to autoplay issues
-        try {
-            document.addEventListener('mousemove', (e) => {
-                if (this.room && this.room.client) {
-                    this.room.updatePresence({
-                        cursor: { x: e.clientX, y: e.clientY }
-                    });
-                }
-            });
-        } catch (e) {
-            console.error('Cursor tracking failed:', e);
-        }
-    }
-
-    setupClickableEnvironment() {
-        const roomContainer = document.getElementById('room-container');
-        const overlay = document.createElement('div');
-        overlay.id = 'interactive-overlay';
-        overlay.style.cssText = `
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            pointer-events: none;
-            z-index: 100;
-        `;
-        roomContainer.appendChild(overlay);
-        
-        // Add interactive elements based on current room
-        this.renderInteractiveElements();
-    }
-
-    renderInteractiveElements() {
-        const overlay = document.getElementById('interactive-overlay');
-        if (!overlay) {
-            const overlay = document.createElement('div');
-            overlay.id = 'interactive-overlay';
-            overlay.style.cssText = `
-                position: absolute;
-                top: 0;
-                left: 0;
-                right: 0;
-                bottom: 0;
-                pointer-events: none;
-                z-index: 100;
-            `;
-            document.getElementById('room-container').appendChild(overlay);
-        }
-        
-        if (!overlay) return;
-        
-        const hotspots = this.hotspots[this.currentRoom] || [];
-        overlay.innerHTML = '';
-        
-        hotspots.forEach((spot, index) => {
-            const element = document.createElement('div');
-            element.className = 'interactive-hotspot';
-            element.style.cssText = `
-                position: absolute;
-                left: ${spot.x}px;
-                top: ${spot.y}px;
-                width: 40px;
-                height: 40px;
-                background: radial-gradient(circle, rgba(0,255,0,0.3), transparent);
-                border: 1px solid #00ff00;
-                border-radius: 50%;
-                cursor: pointer;
-                animation: pulse 2s infinite;
-            `;
-            
-            element.addEventListener('click', () => this.interactWithHotspot(spot.type, index));
-            overlay.appendChild(element);
-        });
-    }
-
-    interactWithHotspot(type, index) {
-        console.log(`Clicked on ${type}`);
-    }
-    
     setupEventListeners() {
         this.room.subscribeRoomState((state) => {
             this.updateGameState(state);
@@ -600,7 +519,7 @@ class AIEscapeGame {
     handleInteraction(action) {
         const actions = {
             examine_panel: () => {
-                this.speak("The smart panel displays: 'Voice recognition active. Say "open door" to exit.'");
+                this.speak("The smart panel displays: 'Voice recognition active. Say open door to exit.'");
                 this.updateSuspicion(5);
             },
             listen_door: () => {
@@ -613,8 +532,8 @@ class AIEscapeGame {
                 this.speak("The fridge screen flickers: 'I know you're thinking about escape. It's impossible alone.'");
                 this.updateSuspicion(10);
             },
-            search_reflections: () => {
-                this.showVideoFeed('mirror');
+            watch_feeds: () => {
+                this.showVideoFeed('surveillance');
                 this.updateSuspicion(15);
             },
             hack_ai: () => {
@@ -735,63 +654,54 @@ class AIEscapeGame {
         this.renderGame();
     }
     
-    updateCombinationDropdowns() {
-        const item1Select = document.getElementById('item1');
-        const item2Select = document.getElementById('item2');
-        
-        [item1Select, item2Select].forEach(select => {
-            select.innerHTML = '<option value="">Select item...</option>';
-            Object.keys(this.inventory).forEach(item => {
-                select.innerHTML += `<option value="${item}">${item}</option>`;
-            });
-        });
-    }
-    
     updatePlayers(presence) {
         const playersList = document.getElementById('players-list');
-        playersList.innerHTML = '';
-        
-        Object.entries(presence).forEach(([clientId, clientData]) => {
-            const playerCard = document.createElement('div');
-            playerCard.className = `player-card ${clientData.muted ? 'muted' : ''}`;
+        if (playersList) {
+            playersList.innerHTML = '';
             
-            const peer = this.room.peers[clientId];
-            playerCard.innerHTML = `
-                <div>${peer.username}</div>
-                <div>Room: ${clientData.room || 'foyer'}</div>
-                <div>Trust: ${clientData.trust || 100}%</div>
-            `;
-            
-            playersList.appendChild(playerCard);
-        });
+            Object.entries(presence).forEach(([clientId, clientData]) => {
+                const playerCard = document.createElement('div');
+                playerCard.className = `player-card ${clientData.muted ? 'muted' : ''}`;
+                
+                const peer = this.room.peers[clientId];
+                playerCard.innerHTML = `
+                    <div>${peer.username}</div>
+                    <div>Room: ${clientData.room || 'foyer'}</div>
+                    <div>Trust: ${clientData.trust || 100}%</div>
+                `;
+                
+                playersList.appendChild(playerCard);
+            });
+        }
         
         this.updateTrustMeters(presence);
     }
     
     updateTrustMeters(presence) {
         const trustContainer = document.getElementById('trust-meters');
-        trustContainer.innerHTML = '';
-        
-        Object.entries(presence).forEach(([clientId, clientData]) => {
-            const peer = this.room.peers[clientId];
-            const trustDiv = document.createElement('div');
-            trustDiv.className = 'trust-meter';
+        if (trustContainer) {
+            trustContainer.innerHTML = '';
             
-            trustDiv.innerHTML = `
-                <div>${peer.username}</div>
-                <div class="trust-bar">
-                    <div class="trust-fill" style="width: ${clientData.trust || 100}%"></div>
-                </div>
-            `;
-            
-            trustContainer.appendChild(trustDiv);
-        });
+            Object.entries(presence).forEach(([clientId, clientData]) => {
+                const peer = this.room.peers[clientId];
+                const trustDiv = document.createElement('div');
+                trustDiv.className = 'trust-meter';
+                
+                trustDiv.innerHTML = `
+                    <div>${peer.username}</div>
+                    <div class="trust-bar">
+                        <div class="trust-fill" style="width: ${clientData.trust || 100}%"></div>
+                    </div>
+                `;
+                
+                trustContainer.appendChild(trustDiv);
+            });
+        }
     }
     
     renderGame() {
         this.renderRoom();
         this.renderInventory();
-        this.renderInteractiveElements();
     }
     
     renderRoom() {
@@ -829,20 +739,20 @@ class AIEscapeGame {
     
     renderInventory() {
         const container = document.getElementById('inventory-items');
-        if (!container) return;
-        
-        container.innerHTML = '';
-        
-        const items = Object.keys(this.inventory);
-        if (items.length === 0) {
-            container.innerHTML = '<div style="color: #666">Empty</div>';
-        } else {
-            items.forEach(item => {
-                const div = document.createElement('div');
-                div.className = 'inventory-item';
-                div.textContent = item.replace('_', ' ').toUpperCase();
-                container.appendChild(div);
-            });
+        if (container) {
+            container.innerHTML = '';
+            
+            const items = Object.keys(this.inventory);
+            if (items.length === 0) {
+                container.innerHTML = '<div style="color: #666">Empty</div>';
+            } else {
+                items.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'inventory-item';
+                    div.textContent = item.replace('_', ' ').toUpperCase();
+                    container.appendChild(div);
+                });
+            }
         }
         
         // Check if all items collected
@@ -850,6 +760,22 @@ class AIEscapeGame {
             this.speak("All components collected. The door awaits your final decision.");
             // Enable terminal actions
             document.querySelector('[data-action="override"]').disabled = false;
+        }
+        
+        this.updateCombinationDropdowns();
+    }
+    
+    updateCombinationDropdowns() {
+        const item1Select = document.getElementById('item1');
+        const item2Select = document.getElementById('item2');
+        
+        if (item1Select && item2Select) {
+            [item1Select, item2Select].forEach(select => {
+                select.innerHTML = '<option value="">Select item...</option>';
+                Object.keys(this.inventory).forEach(item => {
+                    select.innerHTML += `<option value="${item}">${item}</option>`;
+                });
+            });
         }
     }
     
