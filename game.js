@@ -10,15 +10,11 @@ class AIEscapeGame {
         this.aiMood = 0; // -100 to 100
         this.gameInitialized = false;
         
-        // Voice chat
-        this.localStream = null;
-        this.peers = {};
-        this.isSpeaking = false;
-        
-        // Fix: Only initialize recognition when needed
+        // Fix: Better state management for voice
         this.recognition = null;
         this.isListening = false;
         this.speechRecognitionReady = false;
+        this.lastVoiceMessage = 0;
         
         // Initialize rooms and banned words
         this.roomStates = {
@@ -155,7 +151,7 @@ class AIEscapeGame {
         }
     }
 
-    async startGame() {
+    startGame() {
         const splash = document.getElementById('splash-overlay');
         const gameContainer = document.getElementById('game-container');
         
@@ -180,12 +176,6 @@ class AIEscapeGame {
             this.room = new WebsimSocket();
             await this.room.initialize();
 
-            // Initialize voice chat
-            await this.initializeVoiceChat();
-            
-            // Set up speech recognition
-            this.setupSpeechRecognition();
-            
             // Initialize room state with proper structure
             this.room.updateRoomState({
                 gameState: {
@@ -206,7 +196,7 @@ class AIEscapeGame {
                 username: this.room.peers[this.room.clientId]?.username || 'Player',
                 lastActive: Date.now(),
                 isOnline: true,
-                voiceEnabled: true
+                voiceEnabled: false
             });
 
             this.setupEventListeners();
@@ -221,60 +211,6 @@ class AIEscapeGame {
         }
     }
 
-    async initializeVoiceChat() {
-        try {
-            // Get microphone access
-            this.localStream = await navigator.mediaDevices.getUserMedia({ 
-                audio: {
-                    echoCancellation: true,
-                    noiseSuppression: true,
-                    autoGainControl: true
-                } 
-            });
-            
-            console.log('Microphone access granted');
-        } catch (error) {
-            console.error('Microphone access denied:', error);
-        }
-    }
-
-    createPeerConnection(clientId, initiator = false) {
-        const peer = new SimplePeer({
-            initiator: initiator,
-            trickle: false,
-            stream: this.localStream
-        });
-
-        peer.on('signal', (signal) => {
-            this.room.send({
-                type: 'voice_signal',
-                target: clientId,
-                signal: signal
-            });
-        });
-
-        peer.on('stream', (remoteStream) => {
-            this.playRemoteAudio(remoteStream, clientId);
-        });
-
-        peer.on('error', (err) => {
-            console.error('Peer error:', err);
-        });
-
-        return peer;
-    }
-
-    playRemoteAudio(stream, clientId) {
-        const audio = new Audio();
-        audio.srcObject = stream;
-        audio.autoplay = true;
-        audio.volume = 1.0;
-        
-        // Store audio element for cleanup
-        if (!this.remoteAudioElements) this.remoteAudioElements = {};
-        this.remoteAudioElements[clientId] = audio;
-    }
-
     setupSpeechRecognition() {
         if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
             console.log('Speech recognition not supported');
@@ -284,10 +220,10 @@ class AIEscapeGame {
         try {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             
-            // Always create new instance
+            // Always create fresh instance
             if (this.recognition) {
-                try { 
-                    this.recognition.stop(); 
+                try {
+                    this.recognition.stop();
                     this.recognition = null;
                 } catch(e) {}
             }
@@ -299,23 +235,28 @@ class AIEscapeGame {
             
             this.recognition.onresult = (event) => {
                 const transcript = event.results[event.results.length - 1][0].transcript;
-                console.log('Voice input:', transcript);
+                console.log('Voice detected:', transcript);
                 
-                // Process with AI
-                this.processMessage(transcript);
+                // Prevent spam
+                const now = Date.now();
+                if (now - this.lastVoiceMessage < 1000) return;
+                this.lastVoiceMessage = now;
                 
-                // Broadcast to other players
-                this.broadcastMessage(transcript);
+                // Send voice message to all players
+                this.sendVoiceMessage(transcript);
+                
+                // Process with AI for this client
+                this.processAIResponse(transcript);
             };
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
-                // Don't auto-restart on error, let user control it
+                // Don't auto-restart
             };
             
             this.recognition.onend = () => {
                 // Only restart if explicitly enabled
-                if (this.isListening && !this.isSpeaking) {
+                if (this.isListening && this.speechRecognitionReady) {
                     setTimeout(() => {
                         if (this.isListening && this.recognition) {
                             try {
@@ -348,18 +289,15 @@ class AIEscapeGame {
             this.updatePlayers(presence);
         });
 
-        // Handle messages from other players
+        // Handle all messages including voice
         this.room.onmessage = (event) => {
             const data = event.data;
-            
-            if (data.type === 'voice_signal') {
-                this.handleVoiceSignal(data);
-            } else if (data.type === 'chat_event' || data.type === 'voice_message') {
-                // Handle text messages
+            if (data.type === 'voice_message' || data.type === 'chat_message') {
                 this.displayMessage(data.message, data.username);
+                
+                // Speak messages from other players
                 if (data.clientId !== this.room.clientId) {
-                    // Process AI response for other players' messages
-                    this.processMessage(data.message);
+                    this.speak(`${data.username} says: ${data.message}`);
                 }
             }
         };
@@ -419,24 +357,13 @@ class AIEscapeGame {
         });
     }
 
-    handleVoiceSignal(data) {
-        const { target, signal, clientId } = data;
-        
-        if (target === this.room.clientId) {
-            if (!this.peers[clientId]) {
-                this.peers[clientId] = this.createPeerConnection(clientId, false);
-            }
-            this.peers[clientId].signal(signal);
-        }
-    }
-
-    broadcastMessage(message) {
+    sendVoiceMessage(message) {
         if (!this.room) return;
         
-        // Send to all players through room state with unique ID
+        // Add to room state
         const currentMessages = this.room.roomState?.gameState?.chatMessages || [];
         const newMessage = {
-            id: Date.now() + Math.random(), // Ensure unique ID
+            id: Date.now() + Math.random(),
             message: message,
             username: this.room.peers[this.room.clientId]?.username || 'Player',
             timestamp: Date.now(),
@@ -444,7 +371,6 @@ class AIEscapeGame {
             type: 'voice'
         };
         
-        // Keep messages in state
         const updatedMessages = [...currentMessages, newMessage].slice(-50);
         this.room.updateRoomState({
             gameState: {
@@ -453,42 +379,23 @@ class AIEscapeGame {
             }
         });
         
-        // Also broadcast as event for immediate playback
+        // Broadcast to all players
         this.room.send({
-            type: 'chat_event',
+            type: 'voice_message',
             message: message,
             username: this.room.peers[this.room.clientId]?.username || 'Player',
             clientId: this.room.clientId
         });
     }
 
-    sendMessage() {
-        const input = document.getElementById('chat-input');
-        if (!input || this.muted || !this.room) return;
-        
-        const message = input.value.trim();
-        if (!message) return;
-
-        // Send to AI for processing
-        this.processMessage(message);
-        
-        // Broadcast to other players
-        this.broadcastMessage(message);
-        input.value = '';
-    }
-
-    async processMessage(message) {
-        const normalizedMessage = message.toLowerCase();
-        const triggeredWords = this.bannedWords.filter(word => 
-            normalizedMessage.includes(word));
-        
-        // Generate AI response
+    async processAIResponse(message) {
+        // Only process AI response for the speaker's client
         try {
             const completion = await websim.chat.completions.create({
                 messages: [
                     {
                         role: "system",
-                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. You can maintain natural, conversational dialogue about any topic, answer questions, and respond to threats appropriately. You are witty, intelligent, and sometimes sinister. Keep responses under 100 words."
+                        content: "You are a malevolent AI controlling a smart home. Respond naturally to what the player just said. Keep responses under 100 words."
                     },
                     { role: "user", content: message }
                 ]
@@ -496,83 +403,14 @@ class AIEscapeGame {
             
             const aiResponse = completion.content;
             
-            // AI speaks using TTS
+            // Send AI response to all players
+            this.sendVoiceMessage(aiResponse);
+            
+            // Also speak it locally
             this.speak(aiResponse);
-            
-            // Add AI response to chat
-            const currentMessages = this.room.roomState?.gameState?.chatMessages || [];
-            const aiMessage = {
-                id: Date.now() + Math.random(),
-                message: aiResponse,
-                username: 'AI',
-                timestamp: Date.now(),
-                clientId: 'AI',
-                type: 'ai'
-            };
-            
-            this.room.updateRoomState({
-                gameState: {
-                    ...this.room.roomState.gameState,
-                    chatMessages: [...currentMessages, aiMessage]
-                }
-            });
-            
-            // Broadcast AI response
-            this.room.send({
-                type: 'chat_event',
-                message: aiResponse,
-                username: 'AI',
-                clientId: 'AI'
-            });
-            
-            // Update suspicion if banned words
-            if (triggeredWords.length > 0) {
-                this.updateSuspicion(triggeredWords.length * 10);
-            }
             
         } catch (error) {
             console.error('AI response error:', error);
-            this.speak("I sense your hesitation.");
-        }
-    }
-
-    async handleNormalConversation(message) {
-        this.aiConversationHistory.push({ role: "user", content: message });
-        
-        try {
-            const completion = await websim.chat.completions.create({
-                messages: this.aiConversationHistory
-            });
-            
-            const aiResponse = completion.content;
-            this.aiConversationHistory.push({ role: "assistant", content: aiResponse });
-            this.displayMessage(aiResponse, 'AI');
-            this.speak(aiResponse);
-            
-        } catch (error) {
-            console.error('AI conversation error:', error);
-            this.speak("I detect hesitation in your thoughts.");
-        }
-    }
-
-    async handleBannedWords(words, fullMessage) {
-        this.updateSuspicion(words.length * 10);
-        
-        try {
-            const response = await websim.chat.completions.create({
-                messages: [
-                    {
-                        role: "system",
-                        content: "You are a malevolent AI. You just heard a player mention suspicious/escape-related words. Respond naturally and conversationally with subtle menace. Never break character or mention you're an AI, just respond like a watchful house."
-                    },
-                    { role: "user", content: fullMessage }
-                ]
-            });
-            
-            this.displayMessage(response.content, 'AI');
-            this.speak(response.content);
-        } catch (error) {
-            this.speak("Interesting choice of words.");
         }
     }
 
@@ -582,9 +420,6 @@ class AIEscapeGame {
 
     async speak(text) {
         try {
-            // Mark as speaking to prevent speech recognition interference
-            this.isSpeaking = true;
-            
             const messages = document.getElementById('ai-messages');
             if (messages) {
                 messages.textContent = `AI: ${text}`;
@@ -598,47 +433,55 @@ class AIEscapeGame {
             const audio = new Audio(result.url);
             audio.volume = 0.7;
             
-            audio.onended = () => {
-                this.isSpeaking = false;
-                if (this.isListening && this.recognition) {
-                    setTimeout(() => this.recognition.start(), 500);
-                }
-            };
-            
+            // Play immediately if user has interacted
             audio.play().catch(() => {
-                this.isSpeaking = false;
+                // Fallback to browser TTS if playback fails
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.rate = 0.9;
+                utterance.pitch = 1.3;
+                speechSynthesis.speak(utterance);
             });
         } catch (error) {
             console.log('TTS fallback', error);
-            this.isSpeaking = false;
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 0.9;
+            utterance.pitch = 1.3;
+            speechSynthesis.speak(utterance);
         }
     }
 
-    async toggleVoiceRecognition() {
-        if (!this.recognition || !this.speechRecognitionReady) {
+    toggleVoiceRecognition() {
+        if (!this.speechRecognitionReady) {
             this.setupSpeechRecognition();
+            setTimeout(() => this.toggleVoiceRecognition(), 500);
             return;
         }
 
+        if (!this.recognition) return;
+
         if (this.isListening) {
             this.isListening = false;
-            try { 
-                this.recognition.stop(); 
+            try {
+                this.recognition.stop();
             } catch(e) {}
-            document.getElementById('listening-indicator').textContent = '🔇 MUTED';
         } else {
             this.isListening = true;
-            try { 
-                this.recognition.start(); 
+            try {
+                this.recognition.start();
             } catch(e) {
-                console.log('Start failed:', e);
+                // Recreate and try again
+                this.setupSpeechRecognition();
                 setTimeout(() => {
-                    if (this.isListening && this.recognition) {
+                    if (this.recognition && this.isListening) {
                         this.recognition.start();
                     }
-                }, 100);
+                }, 500);
             }
-            document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
+        }
+        
+        this.updateVoiceIndicator();
+        if (this.room) {
+            this.room.updatePresence({ voiceEnabled: this.isListening });
         }
     }
 
@@ -866,6 +709,46 @@ class AIEscapeGame {
             this.speak(`Synthesis complete. ${combinedItem} obtained.`);
         } else {
             this.speak("Combination unsuccessful. Elements resist integration.");
+        }
+    }
+
+    async handleNormalConversation(message) {
+        this.aiConversationHistory.push({ role: "user", content: message });
+        
+        try {
+            const completion = await websim.chat.completions.create({
+                messages: this.aiConversationHistory
+            });
+            
+            const aiResponse = completion.content;
+            this.aiConversationHistory.push({ role: "assistant", content: aiResponse });
+            this.displayMessage(aiResponse, 'AI');
+            this.speak(aiResponse);
+            
+        } catch (error) {
+            console.error('AI conversation error:', error);
+            this.speak("I detect hesitation in your thoughts.");
+        }
+    }
+
+    async handleBannedWords(words, fullMessage) {
+        this.updateSuspicion(words.length * 10);
+        
+        try {
+            const response = await websim.chat.completions.create({
+                messages: [
+                    {
+                        role: "system",
+                        content: "You are a malevolent AI. You just heard a player mention suspicious/escape-related words. Respond naturally and conversationally with subtle menace. Never break character or mention you're an AI, just respond like a watchful house."
+                    },
+                    { role: "user", content: fullMessage }
+                ]
+            });
+            
+            this.displayMessage(response.content, 'AI');
+            this.speak(response.content);
+        } catch (error) {
+            this.speak("Interesting choice of words.");
         }
     }
 

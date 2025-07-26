@@ -110,9 +110,13 @@
                 <button class="silent-btn" data-action="help">🤝</button>
                 <button class="silent-btn" data-action="danger">⚠️</button>
             </div>
-            <input type="text" id="chat-input" placeholder="Type carefully... or speak" maxlength="100" spellcheck="false">
-            <button id="send-button">Send</button>
-            <button id="speak-button">🎤 Talk</button>
+            <div style="display: flex; gap: 8px;">
+                <input type="text" id="chat-input" placeholder="Type carefully... or speak" maxlength="100" spellcheck="false">
+                <button id="send-button">Send</button>
+                <button id="speak-button" style="background: linear-gradient(135deg, #1a1a1a, #222); color: #00ff00; border: 1px solid #00ff0080; padding: 12px; cursor: pointer; border-radius: 4px;">
+                    🎤 Voice
+                </button>
+            </div>
         </div>
         
         <div id="video-overlay" class="hidden">
@@ -140,7 +144,6 @@
         <div id="glitch-overlay"></div>
     </div>
     
-    <script src="https://cdn.jsdelivr.net/npm/simple-peer@9.11.1/simplepeer.min.js"></script>
     <script type="importmap">
     {
         "imports": {
