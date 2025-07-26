@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The House Is Listening</title>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div id="game-container">
+        <div id="ai-status-bar">
+            <div id="ai-eye">
+                <div class="pupil"></div>
+            </div>
+            <div id="ai-messages"></div>
+        </div>
+        
+        <div id="room-container">
+            <div id="current-room">
+                <h2 id="room-name">The Foyer</h2>
+                <div id="room-description">A sleek, modern smart home entrance. The door is locked.</div>
+                <div id="room-interactions"></div>
+            </div>
+            
+            <div id="minimap">
+                <div class="room-node active" data-room="foyer">F</div>
+                <div class="room-node" data-room="kitchen">K</div>
+                <div class="room-node" data-room="surveillance">S</div>
+                <div class="room-node" data-room="mirror">M</div>
+                <div class="room-node" data-room="terminal">T</div>
+            </div>
+        </div>
+        
+        <div id="players-container">
+            <h3>Players</h3>
+            <div id="players-list"></div>
+        </div>
+        
+        <div id="inventory">
+            <h3>Shared Inventory</h3>
+            <div id="inventory-items"></div>
+        </div>
+        
+        <div id="trust-meters"></div>
+        
+        <div id="chat-container">
+            <div id="chat-messages"></div>
+            <input type="text" id="chat-input" placeholder="Type carefully..." maxlength="100">
+            <button id="send-button">Send</button>
+        </div>
+        
+        <div id="video-overlay" class="hidden">
+            <video id="surveillance-video" autoplay muted loop></video>
+            <div id="video-controls">
+                <button id="close-video">Close Feed</button>
+            </div>
+        </div>
+        
+        <div id="mute-indicator" class="hidden">
+            <h2>🔇 SILENCE ENFORCED</h2>
+            <p>You've been muted for saying forbidden words.</p>
+        </div>
+    </div>
+    
+    <script type="importmap">
+    {
+        "imports": {
+            "nipplejs": "https://esm.sh/nipplejs"
+        }
+    }
+    </script>
+    <script src="game.js" type="module"></script>
+<script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
+</body>
+</html>
+
