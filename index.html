@@ -9,10 +9,18 @@
 <body>
     <div id="game-container">
         <div id="ai-status-bar">
-            <div id="ai-eye">
-                <div class="pupil"></div>
+            <div id="ai-avatar">
+                <div id="ai-face">
+                    <div class="eye left"></div>
+                    <div class="eye right"></div>
+                    <div class="mouth"></div>
+                </div>
             </div>
             <div id="ai-messages"></div>
+            <div id="ai-mood">
+                <span id="mood-level">NEUTRAL</span>
+                <div id="mood-bar"><div id="mood-fill"></div></div>
+            </div>
         </div>
         
         <div id="room-container">
@@ -22,12 +30,15 @@
                 <div id="room-interactions"></div>
             </div>
             
+            <div id="environment-effects"></div>
+            
             <div id="minimap">
                 <div class="room-node active" data-room="foyer">F</div>
                 <div class="room-node" data-room="kitchen">K</div>
                 <div class="room-node" data-room="surveillance">S</div>
                 <div class="room-node" data-room="mirror">M</div>
                 <div class="room-node" data-room="terminal">T</div>
+                <div class="room-node" data-room="void">∅</div>
             </div>
         </div>
         
@@ -39,27 +50,55 @@
         <div id="inventory">
             <h3>Shared Inventory</h3>
             <div id="inventory-items"></div>
+            <div id="item-combiner">
+                <label>Combine Items:</label>
+                <select id="item1"></select>
+                <span>+</span>
+                <select id="item2"></select>
+                <button id="combine-btn">↔</button>
+            </div>
         </div>
         
         <div id="trust-meters"></div>
+        <div id="suspicion-meter">
+            <span>AI SUSPICION:</span>
+            <div id="suspicion-bar"><div id="suspicion-fill"></div></div>
+        </div>
         
         <div id="chat-container">
             <div id="chat-messages"></div>
-            <input type="text" id="chat-input" placeholder="Type carefully..." maxlength="100">
+            <div id="silent-actions">
+                <button class="silent-btn" data-action="ping">📡</button>
+                <button class="silent-btn" data-action="help">🤝</button>
+                <button class="silent-btn" data-action="danger">⚠️</button>
+            </div>
+            <input type="text" id="chat-input" placeholder="Type carefully..." maxlength="100" spellcheck="false">
             <button id="send-button">Send</button>
         </div>
         
         <div id="video-overlay" class="hidden">
-            <video id="surveillance-video" autoplay muted loop></video>
-            <div id="video-controls">
-                <button id="close-video">Close Feed</button>
+            <div id="video-content">
+                <video id="surveillance-video" autoplay muted loop></video>
+                <div id="ai-overlay-text"></div>
             </div>
         </div>
         
-        <div id="mute-indicator" class="hidden">
-            <h2>🔇 SILENCE ENFORCED</h2>
-            <p>You've been muted for saying forbidden words.</p>
+        <div id="ai-interaction-panel" class="hidden">
+            <h3>AI DIRECT EMAIL</h3>
+            <textarea id="ai-message-input" placeholder="Send private message to AI..."></textarea>
+            <button id="send-ai-msg">Send to AI</button>
+            <button id="close-ai-panel">Close</button>
         </div>
+        
+        <div id="mute-indicator" class="hidden">
+            <div class="mute-content">
+                <h2>🔇 COMMUNICATION LOCKED</h2>
+                <p id="mute-reason">You've triggered surveillance protocols.</p>
+                <div id="mute-timer">Time remaining: <span id="timer">10</span>s</div>
+            </div>
+        </div>
+        
+        <div id="glitch-overlay"></div>
     </div>
     
     <script type="importmap">
