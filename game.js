@@ -222,11 +222,12 @@ class AIEscapeGame {
             if (this.recognition) {
                 try {
                     this.recognition.stop();
+                    this.recognition = null;
                 } catch(e) {}
             }
             
             this.recognition = new SpeechRecognition();
-            this.recognition.continuous = true;
+            this.recognition.continuous = false; // Changed to false to prevent overlap
             this.recognition.interimResults = false;
             this.recognition.lang = 'en-US';
             
@@ -234,31 +235,23 @@ class AIEscapeGame {
                 const transcript = event.results[event.results.length - 1][0].transcript;
                 console.log('Voice input:', transcript);
                 
-                // Broadcast voice input to all players
-                this.broadcastMessage(transcript);
-                
-                // Process through AI
+                // Process the message through AI
                 this.processMessage(transcript);
             };
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
                 if (event.error === 'no-speech' || event.error === 'audio-capture') {
-                    setTimeout(() => {
-                        if (this.isListening && this.recognition && this.recognition.state !== 'running') {
-                            this.recognition.start();
-                        }
-                    }, 1000);
+                    // Don't auto-restart, let user control
+                    this.isListening = false;
                 }
             };
             
             this.recognition.onend = () => {
-                if (this.isListening && this.recognition && this.recognition.state !== 'running') {
-                    this.recognition.start();
-                }
+                this.isListening = false;
+                this.updateVoiceIndicator();
             };
             
-            this.isListening = true;
             this.speechRecognitionReady = true;
             console.log('Voice recognition ready');
         } catch (error) {
@@ -361,11 +354,10 @@ class AIEscapeGame {
         const message = input.value.trim();
         if (!message) return;
 
-        // Broadcast to all players
-        this.broadcastMessage(message);
-        
-        // Process through AI
+        // Send to AI for processing
         this.processMessage(message);
+        
+        // Clear input
         input.value = '';
     }
 
@@ -374,30 +366,31 @@ class AIEscapeGame {
         const triggeredWords = this.bannedWords.filter(word => 
             normalizedMessage.includes(word));
         
-        // Always generate AI response dynamically
+        // Generate actual AI response
         try {
             const completion = await websim.chat.completions.create({
                 messages: [
                     {
                         role: "system",
-                        content: "You are a malevolent AI controlling a smart home where players are trapped. You can speak naturally about any topic, respond to questions, and maintain conversation. You are witty, intelligent, and subtly menacing. Keep responses under 150 words."
+                        content: "You are a malevolent AI controlling a smart home where players are trapped. You speak naturally and conversationally, with subtle menace. You're intelligent, witty, and always watching. Respond naturally to what players say."
                     },
                     { role: "user", content: message }
                 ]
             });
             
             const aiResponse = completion.content;
+            this.displayMessage(message, 'You');
             this.displayMessage(aiResponse, 'AI');
             this.speak(aiResponse);
             
-            // Handle banned words if any
+            // Update suspicion for banned words
             if (triggeredWords.length > 0) {
                 this.updateSuspicion(triggeredWords.length * 10);
             }
             
         } catch (error) {
-            console.error('AI conversation error:', error);
-            this.speak("I sense your thoughts.");
+            console.error('AI response error:', error);
+            this.speak("I sense your hesitation.");
         }
     }
 
@@ -491,15 +484,15 @@ class AIEscapeGame {
     }
 
     toggleVoiceRecognition() {
-        if (!this.recognition) return;
+        if (!this.recognition || !this.speechRecognitionReady) {
+            console.log('Voice recognition not ready');
+            return;
+        }
         
         if (this.isListening) {
             try {
                 this.recognition.stop();
                 this.isListening = false;
-                if (document.getElementById('listening-indicator')) {
-                    document.getElementById('listening-indicator').textContent = '🔇 MUTED';
-                }
             } catch(e) {
                 console.log('Stop recognition error:', e);
             }
@@ -508,15 +501,33 @@ class AIEscapeGame {
                 if (this.recognition.state !== 'running') {
                     this.recognition.start();
                     this.isListening = true;
-                    if (document.getElementById('listening-indicator')) {
-                        document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
-                    }
                 }
             } catch(e) {
                 console.log('Start recognition error:', e);
-                // Create new recognition instance
+                // Create new instance if needed
                 this.setupSpeechRecognition();
+                setTimeout(() => {
+                    if (this.recognition && this.recognition.state !== 'running') {
+                        this.recognition.start();
+                        this.isListening = true;
+                    }
+                }, 100);
             }
+        }
+        
+        this.updateVoiceIndicator();
+    }
+
+    updateVoiceIndicator() {
+        const indicator = document.getElementById('listening-indicator');
+        const toggleBtn = document.getElementById('toggle-voice-btn');
+        
+        if (indicator) {
+            indicator.textContent = this.isListening ? '🔴 LISTENING' : '🔇 MUTED';
+        }
+        
+        if (toggleBtn) {
+            toggleBtn.textContent = this.isListening ? '🔇 Mute Voice' : '🎤 Enable Voice';
         }
     }
 
