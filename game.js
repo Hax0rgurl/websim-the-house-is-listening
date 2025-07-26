@@ -684,7 +684,34 @@ class AIEscapeGame {
         }).then(result => {
             const audio = new Audio(result.url);
             audio.volume = 0.8;
-            audio.play();
+            
+            // Add manual play capability
+            const playButton = document.createElement('button');
+            playButton.textContent = '🔊 Listen to AI';
+            playButton.style.cssText = `
+                position: fixed;
+                bottom: 20px;
+                right: 20px;
+                background: #ff0080;
+                color: #000;
+                border: none;
+                padding: 10px 15px;
+                cursor: pointer;
+                z-index: 1001;
+                font-family: monospace;
+            `;
+            playButton.onclick = () => {
+                audio.play();
+                document.body.removeChild(playButton);
+            };
+            document.body.appendChild(playButton);
+            
+            // Auto-remove after 5 seconds
+            setTimeout(() => {
+                if (document.body.contains(playButton)) {
+                    document.body.removeChild(playButton);
+                }
+            }, 5000);
         });
         
         this.displayAISystemMessage(text, personality);
