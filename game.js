@@ -490,9 +490,9 @@ class AIEscapeGame {
     
     generateItem(itemName) {
         if (!this.inventory[itemName]) {
-            const itemData = await this.generateItemVisual(itemName);
+            const itemData = this.generateItemVisual(itemName);
             this.room.updateRoomState({
-                [itemName]: { owner: this.room.clientId, shared: true, visual: itemData }
+                [itemName]: { owner: this.room.clientId, shared: true }
             });
             this.speak(`Item extracted: ${itemName}. Proceed with caution.`, 'amused');
         }
