@@ -194,7 +194,8 @@ class AIEscapeGame {
                 room: this.currentRoom,
                 username: this.room.peers[this.room.clientId]?.username || 'Player',
                 lastActive: Date.now(),
-                isOnline: true
+                isOnline: true,
+                voiceEnabled: false
             });
 
             this.setupEventListeners();
@@ -218,16 +219,15 @@ class AIEscapeGame {
         try {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             
-            // Stop any existing recognition
+            // Always create new instance to avoid state issues
             if (this.recognition) {
                 try {
                     this.recognition.stop();
-                    this.recognition = null;
                 } catch(e) {}
             }
             
             this.recognition = new SpeechRecognition();
-            this.recognition.continuous = false; // Changed to false to prevent overlap
+            this.recognition.continuous = true;
             this.recognition.interimResults = false;
             this.recognition.lang = 'en-US';
             
@@ -235,21 +235,36 @@ class AIEscapeGame {
                 const transcript = event.results[event.results.length - 1][0].transcript;
                 console.log('Voice input:', transcript);
                 
-                // Process the message through AI
+                // Send to all players and AI
+                this.broadcastVoiceMessage(transcript);
                 this.processMessage(transcript);
             };
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
-                if (event.error === 'no-speech' || event.error === 'audio-capture') {
-                    // Don't auto-restart, let user control
-                    this.isListening = false;
+                if (event.error === 'no-speech') {
+                    // Restart listening
+                    setTimeout(() => {
+                        if (this.isListening && this.recognition) {
+                            try {
+                                this.recognition.start();
+                            } catch(e) {}
+                        }
+                    }, 1000);
                 }
             };
             
             this.recognition.onend = () => {
-                this.isListening = false;
-                this.updateVoiceIndicator();
+                // Auto-restart if still supposed to be listening
+                if (this.isListening) {
+                    setTimeout(() => {
+                        if (this.recognition) {
+                            try {
+                                this.recognition.start();
+                            } catch(e) {}
+                        }
+                    }, 100);
+                }
             };
             
             this.speechRecognitionReady = true;
@@ -277,6 +292,11 @@ class AIEscapeGame {
             const data = event.data;
             if (data.type === 'voice_message' || data.type === 'chat_message') {
                 this.displayMessage(data.message, data.username);
+                
+                // If it's not from this client, speak it
+                if (data.clientId !== this.room.clientId) {
+                    this.speak(`${data.username} says: ${data.message}`);
+                }
             }
         };
 
@@ -296,13 +316,7 @@ class AIEscapeGame {
         // Voice controls
         const speakButton = document.getElementById('speak-button');
         if (speakButton) {
-            speakButton.addEventListener('mousedown', () => {
-                if (this.recognition && !this.isListening) {
-                    this.setupSpeechRecognition();
-                } else if (this.recognition && this.recognition.state !== 'running') {
-                    this.recognition.start();
-                }
-            });
+            speakButton.addEventListener('click', () => this.toggleVoiceRecognition());
         }
 
         const toggleVoiceBtn = document.getElementById('toggle-voice-btn');
@@ -334,16 +348,30 @@ class AIEscapeGame {
         });
     }
 
-    broadcastMessage(message) {
+    broadcastVoiceMessage(message) {
         if (!this.room) return;
         
         // Send to all players
+        this.room.send({
+            type: 'voice_message',
+            message: message,
+            username: this.room.peers[this.room.clientId]?.username || 'Player',
+            room: this.currentRoom,
+            timestamp: Date.now(),
+            clientId: this.room.clientId
+        });
+    }
+
+    broadcastMessage(message) {
+        if (!this.room) return;
+        
         this.room.send({
             type: 'chat_message',
             message: message,
             username: this.room.peers[this.room.clientId]?.username || 'Player',
             room: this.currentRoom,
-            timestamp: Date.now()
+            timestamp: Date.now(),
+            clientId: this.room.clientId
         });
     }
 
@@ -379,7 +407,7 @@ class AIEscapeGame {
             });
             
             const aiResponse = completion.content;
-            this.displayMessage(message, 'You');
+            this.displayMessage(message, this.room.peers[this.room.clientId]?.username || 'You');
             this.displayMessage(aiResponse, 'AI');
             this.speak(aiResponse);
             
@@ -490,32 +518,33 @@ class AIEscapeGame {
         }
         
         if (this.isListening) {
+            this.isListening = false;
             try {
                 this.recognition.stop();
-                this.isListening = false;
             } catch(e) {
                 console.log('Stop recognition error:', e);
             }
         } else {
+            this.isListening = true;
             try {
                 if (this.recognition.state !== 'running') {
                     this.recognition.start();
-                    this.isListening = true;
                 }
             } catch(e) {
-                console.log('Start recognition error:', e);
                 // Create new instance if needed
                 this.setupSpeechRecognition();
                 setTimeout(() => {
-                    if (this.recognition && this.recognition.state !== 'running') {
+                    if (this.recognition && this.isListening) {
                         this.recognition.start();
-                        this.isListening = true;
                     }
                 }, 100);
             }
         }
         
         this.updateVoiceIndicator();
+        if (this.room) {
+            this.room.updatePresence({ voiceEnabled: this.isListening });
+        }
     }
 
     updateVoiceIndicator() {
