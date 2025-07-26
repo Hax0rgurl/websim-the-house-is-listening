@@ -102,7 +102,30 @@ class AIEscapeGame {
     setupSplash() {
         const consentBtn = document.getElementById('consent-btn');
         const countdown = document.getElementById('countdown');
+        const enableVoiceBtn = document.getElementById('enable-voice-btn');
         let timeLeft = 3;
+
+        // Add voice button listener
+        if (enableVoiceBtn) {
+            enableVoiceBtn.addEventListener('click', () => {
+                enableVoiceBtn.style.background = '#00ff00';
+                enableVoiceBtn.style.color = '#000';
+                enableVoiceBtn.textContent = '🎤 Voice Enabled';
+                enableVoiceBtn.disabled = true;
+                
+                // Request microphone permission
+                if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+                    navigator.mediaDevices.getUserMedia({ audio: true })
+                        .then(() => {
+                            enableVoiceBtn.textContent = '🎤 Permission Granted';
+                        })
+                        .catch(() => {
+                            enableVoiceBtn.style.background = '#ff0080';
+                            enableVoiceBtn.textContent = '🎤 Mic Blocked';
+                        });
+                }
+            });
+        }
 
         const updateTimer = () => {
             timeLeft--;
