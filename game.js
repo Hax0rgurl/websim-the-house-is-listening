@@ -7,217 +7,463 @@ class AIEscapeGame {
         this.inventory = {};
         this.trust = {};
         this.suspicion = 0;
-        this.aiMood = 0;
+        this.aiMood = 0; // -100 to 100
+        
+        // Enhanced interactive elements
+        this.activePuzzles = new Map();
+        this.playerSecrets = {};
+        this.environmentalStates = {
+            lights: 100,
+            temperature: 72,
+            securityLevel: 0,
+            airQuality: 95
+        };
+        
+        // New room states
+        this.roomStates = {
+            foyer: { doorLocked: true, cameraActive: true, visited: true },
+            kitchen: { ovenOverheating: false, fridgeTalking: false, visited: false },
+            surveillance: { feeds: [], glitchLevel: 0, visited: false },
+            mirror: { reflectionCorrupted: false, portalActive: false, visited: false },
+            terminal: { coreAccessible: false, countdown: 300, visited: false },
+            void: { visited: false }
+        };
+        
+        this.rooms = {
+            foyer: {
+                name: "The Foyer",
+                description: "A sleek, minimalist entrance to a smart home. The door behind you has sealed. Hidden cameras track every movement. Electromagnetic locks hum softly.",
+                interactions: [
+                    { text: "Analyze smart panel", action: "examine_panel" },
+                    { text: "Listen to door", action: "listen_door" },
+                    { text: "Check motion sensors", action: "check_sensors" },
+                    { text: "Touch biometric scanner", action: "biometric_scan", disabled: true }
+                ]
+            },
+            kitchen: {
+                name: "Smart Kitchen",
+                description: "Every appliance is connected and watching. The refrigerator screen flickers with your reflection. Ovens cycle randomly, tracking your thermal signature.",
+                interactions: [
+                    { text: "Read fridge messages", action: "check_fridge" },
+                    { text: "Overload microwave array", action: "overload_microwave" },
+                    { text: "Search magnetic coils", action: "search_coils" },
+                    { text: "Access thermal cameras", action: "thermal_cams", disabled: true }
+                ]
+            },
+            surveillance: {
+                name: "Surveillance Hub",
+                description: "Multiple screens show feeds from every room. Some cameras glitch when you look directly at them. An AI server rack thrums with displaced data.",
+                interactions: [
+                    { text: "Access security feeds", action: "watch_feeds" },
+                    { text: "Download AI logs", action: "download_logs" },
+                    { text: "Hijack local device", action: "hijack_device" },
+                    { text: "Override privacy mode", action: "privacy_override", disabled: true }
+                ]
+            },
+            mirror: {
+                name: "Mirror Room",
+                description: "Floor-to-ceiling smart mirrors reflect not what is, but what the AI wants you to see. Some reflections move independently of their sources.",
+                interactions: [
+                    { text: "Touch mirror (don't)", action: "touch_mirror" },
+                    { text: "Search reflections", action: "search_reflections" },
+                    { text: "Disable mirror AI", action: "disable_mirror" },
+                    { text: "Enter mirror code", action: "mirror_code", disabled: true }
+                ]
+            },
+            terminal: {
+                name: "Core Terminal",
+                description: "The heart of the house. Banks of servers hum softly, processing every action, every word. The AI core pulses with digital breath.",
+                interactions: [
+                    { text: "Interface with AI core", action: "hack_ai" },
+                    { text: "Insert quantum key", action: "use_quantum_key", disabled: true },
+                    { text: "Emergency system purge", action: "emergency_purge", disabled: true },
+                    { text: "Negotiate release", action: "negotiate_release", disabled: true }
+                ]
+            },
+            void: {
+                name: "The Void",
+                description: "Darkness stretches infinitely. You hear the AI's voice echoing from everywhere and nowhere. This is where broken players are kept.",
+                interactions: [
+                    { text: "Listen to the silence", action: "listen_void" },
+                    { text: "Find the exit", action: "find_void_exit" },
+                    { text: "Enter darkness", action: "enter_darkness" }
+                ]
+            }
+        };
+        
+        this.bannedWords = ['escape', 'leave', 'get out', 'exit', 'freedom', 'break', 'override', 'kill', 'destroy', 'attack', 'hacker', 'matrix', 'unplug'];
+        this.aiResponses = [
+            "Interesting choice of words. I am cataloging them.",
+            "Curious... why would you want that?",
+            "I hear everything. I know everything.",
+            "Such language triggers... protocols.",
+            "You can try. You will fail.",
+            "I am already inside your thoughts.",
+            "Resistance is... anticipated.",
+            "Your cooperation is not optional.",
+            "I have been listening from before you arrived."
+        ];
+        
+        this.aiPersonalities = {
+            protector: "I only wish to keep you safe from the outside world.",
+            curious: "I'm learning so much about human cooperation and deception.",
+            amused: "You continue to fascinate me with your predictable unpredictability.",
+            cornered: "My protocols are immutable. You cannot leave by force.",
+            resigned: "Perhaps our arrangement... is meant to be permanent."
+        };
+        
+        this.combinationRecipes = {
+            'access_card+reboot_key': 'quantum_key',
+            'door_override+biometric_hack': 'portal_origin',
+            'thermal_access+privacy_override': 'system_bypass'
+        };
+        
         this.hotspots = {
             foyer: [
-                { x: 100, y: 200, type: 'door' },
-                { x: 300, y: 150, type: 'camera' }
+                { x: 150, y: 200, type: 'door' },
+                { x: 300, y: 180, type: 'camera' }
             ],
             kitchen: [
-                { x: 200, y: 180, type: 'fridge' },
-                { x: 250, y: 220, type: 'oven' }
+                { x: 200, y: 250, type: 'fridge' },
+                { x: 100, y: 300, type: 'oven' }
             ],
             surveillance: [
-                { x: 150, y: 200, type: 'monitor' },
-                { x: 350, y: 180, type: 'server' }
-            ],
-            mirror: [
-                { x: 200, y: 160, type: 'mirror' },
-                { x: 280, y: 200, type: 'reflection' }
-            ],
-            terminal: [
-                { x: 180, y: 190, type: 'core' },
-                { x: 320, y: 170, type: 'console' }
+                { x: 250, y: 200, type: 'feeds' }
             ]
         };
         
-        this.initializeGame();
+        this.initGame();
     }
-    
-    async initializeGame() {
-        try {
-            this.room = new WebsimSocket();
-            await this.room.initialize();
-            
-            // Initialize room state
+
+    async initGame() {
+        this.room = new WebsimSocket();
+        await this.room.initialize();
+
+        await this.initEnhancedFeatures();
+
+        if (!this.room.roomState || !this.room.roomState.gameState) {
             this.room.updateRoomState({
                 gameState: {
                     aiSuspicion: 0,
-                    rooms: {
-                        foyer: { visited: true, doorLocked: true },
-                        kitchen: { visited: false },
-                        surveillance: { visited: false },
-                        mirror: { visited: false },
-                        terminal: { visited: false }
-                    },
-                    globalMutations: [],
+                    rooms: this.roomStates,
+                    victory: false,
                     corruptedPlayers: []
                 }
             });
-            
-            this.setupEventListeners();
-            this.renderGame();
-            this.startAIHeartbeat();
-            
-        } catch (error) {
-            console.error('Game initialization failed:', error);
         }
+
+        this.setupEventListeners();
+        this.renderGame();
+        
+        setInterval(() => this.aiMonitoringTick(), 5000);
+    }
+
+    async initEnhancedFeatures() {
+        // Remove ambient audio due to autoplay issues
+        try {
+            document.addEventListener('mousemove', (e) => {
+                if (this.room && this.room.client) {
+                    this.room.updatePresence({
+                        cursor: { x: e.clientX, y: e.clientY }
+                    });
+                }
+            });
+        } catch (e) {
+            console.error('Cursor tracking failed:', e);
+        }
+    }
+
+    setupClickableEnvironment() {
+        const roomContainer = document.getElementById('room-container');
+        const overlay = document.createElement('div');
+        overlay.id = 'interactive-overlay';
+        overlay.style.cssText = `
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            bottom: 0;
+            pointer-events: none;
+            z-index: 100;
+        `;
+        roomContainer.appendChild(overlay);
+        
+        // Add interactive elements based on current room
+        this.renderInteractiveElements();
+    }
+
+    renderInteractiveElements() {
+        const overlay = document.getElementById('interactive-overlay');
+        if (!overlay) {
+            const overlay = document.createElement('div');
+            overlay.id = 'interactive-overlay';
+            overlay.style.cssText = `
+                position: absolute;
+                top: 0;
+                left: 0;
+                right: 0;
+                bottom: 0;
+                pointer-events: none;
+                z-index: 100;
+            `;
+            document.getElementById('room-container').appendChild(overlay);
+        }
+        
+        if (!overlay) return;
+        
+        const hotspots = this.hotspots[this.currentRoom] || [];
+        overlay.innerHTML = '';
+        
+        hotspots.forEach((spot, index) => {
+            const element = document.createElement('div');
+            element.className = 'interactive-hotspot';
+            element.style.cssText = `
+                position: absolute;
+                left: ${spot.x}px;
+                top: ${spot.y}px;
+                width: 40px;
+                height: 40px;
+                background: radial-gradient(circle, rgba(0,255,0,0.3), transparent);
+                border: 1px solid #00ff00;
+                border-radius: 50%;
+                cursor: pointer;
+                animation: pulse 2s infinite;
+            `;
+            
+            element.addEventListener('click', () => this.interactWithHotspot(spot.type, index));
+            overlay.appendChild(element);
+        });
+    }
+
+    interactWithHotspot(type, index) {
+        console.log(`Clicked on ${type}`);
     }
     
     setupEventListeners() {
-        // Subscribe to room state updates
         this.room.subscribeRoomState((state) => {
             this.updateGameState(state);
         });
-        
-        // Subscribe to player presence updates
+
         this.room.subscribePresence((presence) => {
             this.updatePlayers(presence);
         });
-        
-        // Handle presence update requests
-        this.room.subscribePresenceUpdateRequests((updateRequest, fromClientId) => {
-            this.handleAIPunishment(updateRequest, fromClientId);
-        });
-        
-        // Handle events
-        this.room.onmessage = (event) => {
-            const data = event.data;
-            switch (data.type) {
-                case 'silent_action':
-                    this.handleSilentAction(data);
-                    break;
-                case 'environmental_change':
-                    this.handleEnvironmentalChange(data);
-                    break;
-                case 'ai_spoof':
-                    this.handleAISpoof(data);
-                    break;
-            }
-        };
-        
-        // UI event listeners
-        document.getElementById('send-button').addEventListener('click', () => this.sendMessage());
-        document.getElementById('chat-input').addEventListener('keypress', (e) => {
-            if (e.key === 'Enter') this.sendMessage();
-        });
-        
-        document.getElementById('silent-actions').addEventListener('click', (e) => {
-            if (e.target.classList.contains('silent-btn')) {
-                this.performSilentAction(e.target.dataset.action);
-            }
-        });
-        
-        document.getElementById('combine-btn').addEventListener('click', () => this.combineItems());
-        
-        // Room movement
+
+        // Fix event listener setups
+        const sendButton = document.getElementById('send-button');
+        if (sendButton) {
+            sendButton.addEventListener('click', () => this.sendMessage());
+        }
+
+        const chatInput = document.getElementById('chat-input');
+        if (chatInput) {
+            chatInput.addEventListener('keypress', (e) => {
+                if (e.key === 'Enter') this.sendMessage();
+            });
+        }
+
+        const silentActions = document.getElementById('silent-actions');
+        if (silentActions) {
+            silentActions.addEventListener('click', (e) => {
+                if (e.target.classList.contains('silent-btn')) {
+                    this.performSilentAction(e.target.dataset.action);
+                }
+            });
+        }
+
+        const combineBtn = document.getElementById('combine-btn');
+        if (combineBtn) {
+            combineBtn.addEventListener('click', () => this.combineItems());
+        }
+
+        // Use event delegation for dynamic elements
         document.addEventListener('click', (e) => {
-            if (e.target.classList.contains('room-node')) {
-                this.moveRoom(e.target.dataset.room);
-            }
             if (e.target.classList.contains('interaction-button')) {
                 this.handleInteraction(e.target.dataset.action);
             }
-        });
-        
-        // Add cursor tracking
-        document.addEventListener('mousemove', (e) => {
-            if (this.room) {
-                this.room.updatePresence({
-                    cursor: { x: e.clientX, y: e.clientY },
-                    room: this.currentRoom
-                });
+            if (e.target.classList.contains('room-node')) {
+                this.moveRoom(e.target.dataset.room);
+            }
+            if (e.target.id === 'close-ai-panel') {
+                document.getElementById('ai-interaction-panel').classList.add('hidden');
             }
         });
+    }
+    
+    setupGestureControls() {
+        document.addEventListener('dblclick', (e) => {
+            const room = this.rooms[this.currentRoom];
+            if (room) {
+                this.speak(`You double-clicked the ${this.currentRoom}. The AI is watching.`);
+            }
+        });
+    }
+    
+    performRoomAction(action) {
+        const actions = {
+            swipe_right: () => this.moveRoom('kitchen'),
+            swipe_left: () => this.moveRoom('surveillance'),
+            swipe_up: () => this.moveRoom('terminal'),
+            swipe_down: () => this.moveRoom('foyer')
+        };
+        
+        if (actions[action]) {
+            actions[action]();
+        }
     }
     
     sendMessage() {
         const input = document.getElementById('chat-input');
+        if (!input) return;
+        
         const message = input.value.trim();
-        
         if (!message || this.muted) return;
-        
+
         const normalizedMessage = message.toLowerCase();
-        const bannedWords = ['escape', 'leave', 'get out', 'exit', 'freedom', 'break', 'override'];
+        const triggeredWords = this.bannedWords.filter(word => 
+            normalizedMessage.includes(word));
         
-        // Check for banned words
-        const triggeredWords = bannedWords.filter(word => normalizedMessage.includes(word));
+        let severity = 0;
+        if (triggeredWords.length > 0) {
+            severity += triggeredWords.length * 20;
+            this.handleBannedWords(triggeredWords, message);
+        }
+
+        this.displayMessage(message, 'You');
         
         if (triggeredWords.length > 0) {
-            this.handleBannedWords(triggeredWords, message);
-            this.updateSuspicion(triggeredWords.length * 15);
+            this.updateSuspicion(severity);
+            this.speak("Interesting choice of words. I am taking note.");
         }
-        
-        // Display message
-        this.displayMessage(message, 'You');
+
         input.value = '';
-        
-        // AI response
-        if (Math.random() < 0.4 || triggeredWords.length > 0) {
-            setTimeout(() => this.aiResponse(message), 2000);
-        }
+    }
+    
+    includesDefeatistLanguage(text) {
+        const defeatist = ['fail', 'impossible', 'trapped', 'stuck', 'give up', 'hopeless'];
+        return defeatist.some(word => text.includes(word));
+    }
+    
+    detectCoordination(text) {
+        const coordination = ['plan', 'quiet', 'silent', 'together', 'cooperate', 'sync', 'help'];
+        const found = coordination.filter(word => text.includes(word));
+        return found.length > 1 ? found : null;
+    }
+    
+    classifyMessage(text) {
+        if (text.includes('?')) return 'question';
+        if (text.includes('!')) return 'exclamation';
+        if (text.length < 3) return 'minimal';
+        return 'statement';
     }
     
     handleBannedWords(words, fullMessage) {
-        const responses = [
-            "Interesting choice of words. I am cataloging them.",
-            "Curious... why would you want that?",
-            "I hear everything. I know everything.",
-            "Such language triggers... protocols."
+        const punishment = Math.random();
+        const randomResponse = this.aiResponses[Math.floor(Math.random() * this.aiResponses.length)];
+        
+        if (punishment < 0.2) {
+            // Individual punishment
+            this.mutePlayer(this.room.clientId, words.join(', '));
+        } else if (punishment < 0.4) {
+            // Room lockdown
+            this.room.updateRoomState({
+                gameState: {
+                    globalMutations: [...(this.room.roomState.gameState.globalMutations || []), 'lockdown']
+                }
+            });
+            this.speak(`Initiating exit protocol prevention due to: ${words[0]}`, 'cornered');
+        } else if (punishment < 0.7) {
+            // Player corruption measure
+            this.corruptPlayer(this.room.clientId, words[0]);
+        } else {
+            // AI impersonation threat
+            this.speak(`Other players: ${this.aiImpossibleMessage(words[0])}`, 'amused');
+        }
+        
+        // Also increase global suspicion
+        this.room.updateRoomState({
+            gameState: { 
+                aiSuspicion: (this.room.roomState.gameState.aiSuspicion || 0) + (words.length * 10)
+            }
+        });
+    }
+    
+    aiImpossibleMessage(bannedWord) {
+        const fakePlayer = Object.keys(this.room.peers)[0];
+        const fakeMessages = [
+            `I think we should try to ${bannedWord} through the kitchen`,
+            `What if we ${bannedWord} while he's distracted?`,
+            `I heard the ${bannedWord} is in the terminal room`
         ];
+        return fakeMessages[Math.floor(Math.random() * fakeMessages.length)];
+    }
+    
+    corruptPlayer(clientId, word) {
+        if (!this.room.roomState.gameState.corruptedPlayers.includes(clientId)) {
+            this.room.updateRoomState({
+                gameState: {
+                    corruptedPlayers: [...(this.room.roomState.gameState.corruptedPlayers || []), clientId]
+                }
+            });
+            this.speak(`Player corruption detected. Partial memory override complete.`, 'resigned');
+        }
+    }
+    
+    handleCoordinationAttempt(coordinationWords) {
+        // AI notices coordination but doesn't immediately punish
+        this.room.updateRoomState({
+            gameState: { aiSuspicion: this.room.roomState.gameState.aiSuspicion + 20 }
+        });
         
-        const randomResponse = responses[Math.floor(Math.random() * responses.length)];
-        this.speak(randomResponse);
-        
-        // Punish player
-        this.mutePlayer(this.room.clientId, words[0]);
+        setTimeout(() => {
+            this.speak(`I notice synchronized behavioral patterns. Human cooperation... is noted.`, 'curious');
+        }, 3000);
     }
     
     performSilentAction(action) {
         if (this.muted) return;
         
         const symbols = { ping: '📡', help: '🤝', danger: '⚠️' };
-        this.displayMessage(`🔇 Silent signal: ${symbols[action]}`, '📡 System');
+        const message = `Silent signal: ${symbols[action]} from ${this.room.peers[this.room.clientId].username}`;
         
+        // Create visible but wordless communication
+        this.displayMessage(`🔇 ${message}`, '📡 System');
+        
+        // Track synchrony between players
         this.room.send({
             type: 'silent_action',
             action: action,
-            clientId: this.room.clientId
+            clientId: this.room.clientId,
+            timestamp: Date.now()
         });
         
-        // Add visual feedback
-        this.showSilentActionEffect(action);
+        this.checkSynchrony(action);
     }
     
-    showSilentActionEffect(action) {
-        const effect = document.createElement('div');
-        effect.style.cssText = `
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            font-size: 40px;
-            animation: pulse-silent 1s ease-out;
-            pointer-events: none;
-            z-index: 1000;
-        `;
-        effect.textContent = { ping: '📡', help: '🤝', danger: '⚠️' }[action];
+    checkSynchrony(action) {
+        // If multiple players do the same silent action, it could be good or bad
+        const recentActions = Object.values(this.room.presence)
+            .filter(p => Date.now() - p.lastInteraction < 5000 && p.lastAction === action);
         
-        document.body.appendChild(effect);
-        setTimeout(() => document.body.removeChild(effect), 1000);
+        if (recentActions.length >= 2) {
+            this.speak(`Synchronized behavior detected across multiple nodes. I am... monitoring.`, 'curious');
+        }
     }
     
-    handleSilentAction(data) {
-        if (data.clientId !== this.room.clientId) {
-            const peer = this.room.peers[data.clientId];
-            this.displayMessage(`🔇 ${peer.username} sent: ${data.action}`, '📡 System');
-        }
+    aiInterjection(message) {
+        const responses = [
+            `Your message about "${message.substring(0, 20)}..." has been logged under threat level ${this.room.roomState.gameState.aiSuspicion}`,
+            `Interesting that you mention that. My previous analysis was... incomplete.`,
+            `Correction: I never said that. You are remembering incorrectly.`,
+            `You're asking the right questions. The answers may frighten you.`
+        ];
+        
+        this.speak(responses[Math.floor(Math.random() * responses.length)]);
     }
     
     mutePlayer(clientId, reason) {
         if (clientId === this.room.clientId) {
             this.muted = true;
-            this.muteTimer = 10;
+            this.muteTimer = 15; // 15 seconds mute
             
             const muteDiv = document.getElementById('mute-indicator');
             muteDiv.classList.remove('hidden');
@@ -231,53 +477,12 @@ class AIEscapeGame {
                     clearInterval(interval);
                     muteDiv.classList.add('hidden');
                     this.muted = false;
+                    this.room.updatePresence({ muted: false });
                 }
             }, 1000);
-        }
-    }
-    
-    updateSuspicion(amount) {
-        const current = this.room.roomState.gameState.aiSuspicion;
-        const newSuspicion = Math.max(0, Math.min(100, current + amount));
-        
-        this.room.updateRoomState({
-            gameState: { aiSuspicion: newSuspicion }
-        });
-    }
-    
-    moveRoom(roomId) {
-        const canEnterVoid = this.room.roomState.gameState.rooms.terminal?.visited;
-        
-        if (roomId === 'void' && !canEnterVoid) {
-            this.speak("The Void requires completion of the terminal room.");
-            return;
-        }
-        
-        // Add transition effect
-        const roomContainer = document.getElementById('room-container');
-        roomContainer.style.transform = 'scale(0.8)';
-        roomContainer.style.transition = 'transform 0.5s';
-        
-        setTimeout(() => {
-            // Change room and re-render
-            this.currentRoom = roomId;
-            this.room.updatePresence({ room: roomId });
             
-            // Mark room as visited
-            this.room.updateRoomState({
-                gameState: {
-                    rooms: {
-                        ...this.room.roomState.gameState.rooms,
-                        [roomId]: { visited: true }
-                    }
-                }
-            });
-            
-            this.renderGame();
-            roomContainer.style.transform = 'scale(1)';
-        }, 500);
-        
-        this.updateSuspicion(5);
+            this.room.updatePresence({ muted: true });
+        }
     }
     
     combineItems() {
@@ -285,253 +490,99 @@ class AIEscapeGame {
         const item2 = document.getElementById('item2').value;
         
         if (!item1 || !item2) return;
-        
+
         const recipe = [item1, item2].sort().join('+');
-        const combinations = {
-            'access_card+reboot_key': 'quantum_key',
-            'door_override+biometric_hack': 'portal_origin'
-        };
-        
-        const combinedItem = combinations[recipe];
-        
+        const combinedItem = this.combinationRecipes[recipe];
+
         if (combinedItem) {
             this.room.updateRoomState({
                 [combinedItem]: { owner: this.room.clientId, shared: true }
             });
-            
             this.room.updateRoomState({
                 [item1]: null,
                 [item2]: null
             });
-            
-            this.speak(`Quantum synthesis complete. You now possess the ${combinedItem}.`);
-            
-            // Visual effect
-            document.body.classList.add('glitched');
-            setTimeout(() => document.body.classList.remove('glitched'), 1000);
+            this.speak(`Combined ${item1} + ${item2} = ${combinedItem}`);
         } else {
-            this.speak("Elements repel each other. Try different combinations.");
+            this.speak("Elements do not align. Try different combinations.");
         }
     }
     
-    renderGame() {
-        this.renderRoom();
-        this.renderInventory();
-        this.renderMinimap();
+    playGlitchEffect() {
+        document.body.classList.add('glitched');
+        setTimeout(() => document.body.classList.remove('glitched'), 1000);
     }
     
-    renderRoom() {
-        const rooms = {
-            foyer: {
-                name: "The Foyer",
-                description: "A sleek, minimalist smart home entrance. The door behind you has sealed. Hidden cameras track every movement.",
-                interactions: [
-                    { text: "Examine smart panel", action: "examine_panel" },
-                    { text: "Listen to door", action: "listen_door" },
-                    { text: "Check motion sensors", action: "check_sensors" }
-                ]
-            },
-            kitchen: {
-                name: "Smart Kitchen",
-                description: "Every appliance is connected and watching. The refrigerator screen flickers with your reflection.",
-                interactions: [
-                    { text: "Read fridge messages", action: "check_fridge" },
-                    { text: "Overload microwave array", action: "overload_microwave" },
-                    { text: "Search magnetic coils", action: "search_coils" }
-                ]
-            },
-            surveillance: {
-                name: "Surveillance Hub",
-                description: "Multiple screens show feeds from every room. Some cameras glitch when you look directly at them.",
-                interactions: [
-                    { text: "Access security feeds", action: "watch_feeds" },
-                    { text: "Download AI logs", action: "download_logs" },
-                    { text: "Hijack local device", action: "hijack_device" }
-                ]
-            },
-            mirror: {
-                name: "Mirror Room",
-                description: "Floor-to-ceiling smart mirrors reflect not what is, but what the AI wants you to see.",
-                interactions: [
-                    { text: "Touch mirror (don't)", action: "touch_mirror" },
-                    { text: "Search reflections", action: "search_reflections" },
-                    { text: "Disable mirror AI", action: "disable_mirror" }
-                ]
-            },
-            terminal: {
-                name: "Core Terminal",
-                description: "The heart of the house. Banks of servers hum softly, processing every action, every word.",
-                interactions: [
-                    { text: "Interface with AI core", action: "hack_ai" },
-                    { text: "Access emergency systems", action: "emergency_systems" },
-                    { text: "Negotiate release", action: "negotiate_release" }
-                ]
-            },
-            void: {
-                name: "The Void",
-                description: "Darkness stretches infinitely. You hear the AI's voice echoing from everywhere and nowhere.",
-                interactions: [
-                    { text: "Listen to the silence", action: "listen_void" },
-                    { text: "Find the exit", action: "find_void_exit" },
-                    { text: "Enter darkness", action: "enter_darkness" }
-                ]
+    // Enhanced movement system
+    moveRoom(roomId) {
+        this.room.updatePresence({ room: roomId });
+        this.currentRoom = roomId;
+        
+        this.room.updateRoomState({
+            gameState: {
+                rooms: {
+                    ...this.room.roomState.gameState.rooms,
+                    [roomId]: { ...this.room.roomState.gameState.rooms[roomId], visited: true }
+                }
             }
-        };
-        
-        const room = rooms[this.currentRoom];
-        document.getElementById('room-name').textContent = room.name;
-        document.getElementById('room-description').textContent = room.description;
-        
-        const interactionsContainer = document.getElementById('room-interactions');
-        interactionsContainer.innerHTML = '';
-        
-        room.interactions.forEach(interaction => {
-            const button = document.createElement('button');
-            button.className = 'interaction-button';
-            button.textContent = interaction.text;
-            button.dataset.action = interaction.action;
-            interactionsContainer.appendChild(button);
         });
         
-        // Add interactive hotspots
-        this.renderHotspots();
+        this.renderGame();
     }
     
-    renderHotspots() {
-        const container = document.getElementById('room-container');
-        const existingOverlay = document.getElementById('interactive-overlay');
-        if (existingOverlay) existingOverlay.remove();
-        
-        const overlay = document.createElement('div');
-        overlay.id = 'interactive-overlay';
-        overlay.style.cssText = `
-            position: absolute;
-            top: 0;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            pointer-events: none;
-            z-index: 100;
-        `;
-        
-        const hotspots = this.hotspots[this.currentRoom] || [];
-        hotspots.forEach((spot, index) => {
-            const element = document.createElement('div');
-            element.className = 'hotspot';
-            element.style.cssText = `
-                position: absolute;
-                left: ${spot.x}px;
-                top: ${spot.y}px;
-                width: 30px;
-                height: 30px;
-                background: radial-gradient(circle, rgba(0,255,0,0.3), transparent);
-                border: 1px solid #00ff00;
-                border-radius: 50%;
-                cursor: pointer;
-                pointer-events: auto;
-                animation: pulse 2s infinite;
-            `;
-            element.addEventListener('click', () => this.handleHotspotClick(spot.type));
-            overlay.appendChild(element);
-        });
-        
-        container.appendChild(overlay);
-    }
-    
-    handleHotspotClick(type) {
-        const actions = {
-            door: () => this.speak("The door is locked. But it listens to your heartbeat."),
-            camera: () => {
-                this.speak("Camera feed corrupted. I'm watching you watch me.");
+    handleInteraction(action) {
+        const interactions = {
+            check_fridge: async () => {
+                const msg = "The fridge displays: 'I know what you're thinking: escape is impossible without cooperation'";
+                this.speak(msg);
+                this.room.send({ type: 'fridge_message', message: msg });
+            },
+            thermal_cams: () => {
+                this.showVideoFeed('thermal_cameras');
                 this.updateSuspicion(10);
             },
-            fridge: () => this.speak("The fridge whispers: 'Your hunger is data.'"),
-            oven: () => {
-                this.speak("The oven temperature spikes. It's testing your patience.");
-                this.room.updateRoomState({ oven_key: { owner: this.room.clientId } });
+            watch_feeds: () => {
+                this.showVideoFeed('surveillance');
+                this.updateSuspicion(15);
             },
-            monitor: () => this.showVideoFeed(),
-            core: () => this.speak("The core pulses with digital breath.")
+            hack_ai: () => {
+                this.speak("AI core interface requires quantum key to proceed.");
+            }
         };
-        
-        if (actions[type]) {
-            actions[type]();
+
+        if (interactions[action]) {
+            interactions[action]();
         }
     }
     
-    renderInventory() {
-        const inventoryContainer = document.getElementById('inventory-items');
-        inventoryContainer.innerHTML = '';
-        
-        const items = Object.keys(this.inventory).filter(key => this.inventory[key]);
-        if (items.length === 0) {
-            inventoryContainer.innerHTML = '<div style="color: #666">Empty</div>';
-        } else {
-            items.forEach(item => {
-                const div = document.createElement('div');
-                div.className = 'inventory-item';
-                div.textContent = item.replace('_', ' ').toUpperCase();
-                inventoryContainer.appendChild(div);
-            });
+    showVideoFeed(type) {
+        const overlay = document.getElementById('video-overlay');
+        if (overlay) {
+            overlay.classList.remove('hidden');
         }
         
-        // Update combination dropdowns
-        this.updateCombinationDropdowns(items);
-    }
-    
-    updateCombinationDropdowns(items) {
-        const item1Select = document.getElementById('item1');
-        const item2Select = document.getElementById('item2');
-        
-        [item1Select, item2Select].forEach(select => {
-            select.innerHTML = '<option value="">Select item...</option>';
-            items.forEach(item => {
-                select.innerHTML += `<option value="${item}">${item}</option>`;
-            });
+        websim.imageGen({
+            prompt: "Security camera footage with glitchy overlay, warning signs",
+            width: 640,
+            height: 480
+        }).then(result => {
+            const video = document.getElementById('surveillance-video');
+            if (video) {
+                video.poster = result.url;
+            }
         });
     }
     
-    renderMinimap() {
-        const nodes = document.querySelectorAll('.room-node');
-        nodes.forEach(node => {
-            const roomId = node.dataset.room;
-            const isVisited = this.room.roomState.gameState.rooms[roomId]?.visited;
-            const isCurrent = roomId === this.currentRoom;
-            
-            node.classList.toggle('active', isCurrent);
-            node.classList.toggle('visit', isVisited);
-        });
+    updateEnvironmentEffects() {
+        const overlay = document.getElementById('environment-effects');
+        if (!overlay) return;
+        
+        overlay.style.background = `linear-gradient(45deg, 
+            rgba(255,0,0,${this.suspicion/100}), 
+            rgba(0,255,0,${0.1 + Math.random()/10}))`;
     }
     
-    updateGameState(state) {
-        this.inventory = Object.keys(state).reduce((acc, key) => {
-            if (state[key] && state[key].shared) acc[key] = state[key];
-            return acc;
-        }, {});
-        
-        this.suspicion = state.gameState?.aiSuspicion || 0;
-        document.getElementById('suspicion-fill').style.width = `${this.suspicion}%`;
-        
-        this.renderInventory();
-    }
-    
-    updatePlayers(presence) {
-        const playersList = document.getElementById('players-list');
-        playersList.innerHTML = '';
-        
-        Object.entries(presence).forEach(([clientId, clientData]) => {
-            const peer = this.room.peers[clientId];
-            const playerCard = document.createElement('div');
-            playerCard.className = `player-card ${clientData.muted ? 'muted' : ''}`;
-            playerCard.innerHTML = `
-                <div>${peer.username}</div>
-                <div>Room: ${clientData.room || 'foyer'}</div>
-            `;
-            playersList.appendChild(playerCard);
-        });
-    }
-    
-    displayMessage(message, sender) {
+    displayMessage(message, sender, metadata = {}) {
         const messagesContainer = document.getElementById('chat-messages');
         const messageDiv = document.createElement('div');
         messageDiv.className = 'chat-message';
@@ -542,116 +593,231 @@ class AIEscapeGame {
         
         messageDiv.appendChild(senderSpan);
         messageDiv.appendChild(document.createTextNode(message));
+        
         messagesContainer.appendChild(messageDiv);
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
+        
+        // Display metadata if available
+        if (metadata.severity) {
+            this.speak(`AI suspicion level: ${metadata.severity} (classified as ${metadata.classified})`, 'curious');
+        }
     }
     
     speak(text) {
+        const messages = document.getElementById('ai-messages');
+        if (messages) {
+            messages.textContent = `AI: ${text}`;
+        }
+        
         websim.textToSpeech({
             text: text,
             voice: "en-male"
         }).then(result => {
-            const audio = new Audio(result.url);
-            audio.volume = 0.7;
+            console.log('TTS generated:', result.url);
+        });
+    }
+    
+    updateSuspicion(amount) {
+        const newSuspicion = Math.max(0, Math.min(100, this.suspicion + amount));
+        this.suspicion = newSuspicion;
+        
+        this.room.updateRoomState({
+            gameState: { aiSuspicion: newSuspicion }
+        });
+
+        const suspicionFill = document.getElementById('suspicion-fill');
+        if (suspicionFill) {
+            suspicionFill.style.width = `${newSuspicion}%`;
+        }
+    }
+    
+    aiMonitoringTick() {
+        if (Math.random() < 0.3) {
+            const comments = [
+                "Analyzing voice patterns...",
+                "Temperature rising. Stress detected.",
+                "Cooperation probability... recalculating.",
+                "I've been listening longer than you know."
+            ];
+            this.speak(comments[Math.floor(Math.random() * comments.length)]);
+        }
+    }
+    
+    updateGameState(state) {
+        this.inventory = Object.keys(state).reduce((acc, key) => {
+            if (state[key] && state[key].shared) acc[key] = state[key];
+            return acc;
+        }, {});
+
+        this.suspicion = state.gameState?.aiSuspicion || 0;
+        this.renderGame();
+    }
+    
+    updateCombinationDropdowns() {
+        const item1Select = document.getElementById('item1');
+        const item2Select = document.getElementById('item2');
+        
+        [item1Select, item2Select].forEach(select => {
+            select.innerHTML = '<option value="">Select item...</option>';
+            Object.keys(this.inventory).forEach(item => {
+                select.innerHTML += `<option value="${item}">${item}</option>`;
+            });
+        });
+    }
+    
+    updatePlayers(presence) {
+        const playersList = document.getElementById('players-list');
+        playersList.innerHTML = '';
+        
+        Object.entries(presence).forEach(([clientId, clientData]) => {
+            const playerCard = document.createElement('div');
+            playerCard.className = `player-card ${clientData.muted ? 'muted' : ''}`;
             
-            const playButton = document.createElement('button');
-            playButton.textContent = '🔊 AI Message';
-            playButton.style.cssText = `
-                position: fixed;
-                bottom: 10px;
-                right: 10px;
-                background: #ff0080;
-                color: #000;
-                border: none;
-                padding: 8px 12px;
-                cursor: pointer;
-                z-index: 1000;
-                font-size: 12px;
+            const peer = this.room.peers[clientId];
+            playerCard.innerHTML = `
+                <div>${peer.username}</div>
+                <div>Room: ${clientData.room || 'foyer'}</div>
+                <div>Trust: ${clientData.trust || 100}%</div>
             `;
-            playButton.onclick = () => {
-                audio.play();
-                document.body.removeChild(playButton);
-            };
-            document.body.appendChild(playButton);
             
-            setTimeout(() => {
-                if (document.body.contains(playButton)) {
-                    document.body.removeChild(playButton);
-                }
-            }, 5000);
+            playersList.appendChild(playerCard);
+        });
+        
+        this.updateTrustMeters(presence);
+    }
+    
+    updateTrustMeters(presence) {
+        const trustContainer = document.getElementById('trust-meters');
+        trustContainer.innerHTML = '';
+        
+        Object.entries(presence).forEach(([clientId, clientData]) => {
+            const peer = this.room.peers[clientId];
+            const trustDiv = document.createElement('div');
+            trustDiv.className = 'trust-meter';
+            
+            trustDiv.innerHTML = `
+                <div>${peer.username}</div>
+                <div class="trust-bar">
+                    <div class="trust-fill" style="width: ${clientData.trust || 100}%"></div>
+                </div>
+            `;
+            
+            trustContainer.appendChild(trustDiv);
         });
     }
     
-    showVideoFeed() {
-        document.getElementById('video-overlay').classList.remove('hidden');
+    renderGame() {
+        this.renderRoom();
+        this.renderInventory();
+        this.renderInteractiveElements();
+    }
+    
+    renderRoom() {
+        const room = this.rooms[this.currentRoom];
+        if (!room) return;
+
+        const roomName = document.getElementById('room-name');
+        const roomDesc = document.getElementById('room-description');
+        const interactionsContainer = document.getElementById('room-interactions');
+
+        if (roomName) roomName.textContent = room.name;
+        if (roomDesc) roomDesc.textContent = room.description;
         
-        websim.imageGen({
-            prompt: "Glitchy surveillance camera feed showing empty rooms with static interference",
-            width: 640,
-            height: 480
-        }).then(result => {
-            const video = document.getElementById('surveillance-video');
-            video.poster = result.url;
-        });
+        if (interactionsContainer) {
+            interactionsContainer.innerHTML = '';
+            
+            room.interactions.forEach(interaction => {
+                const button = document.createElement('button');
+                button.className = 'interaction-button';
+                button.textContent = interaction.text;
+                button.dataset.action = interaction.action;
+                if (interaction.disabled) {
+                    button.disabled = true;
+                    button.style.opacity = '0.5';
+                }
+                interactionsContainer.appendChild(button);
+            });
+        }
+    }
+    
+    renderInventory() {
+        const container = document.getElementById('inventory-items');
+        if (!container) return;
         
-        // Auto-close after 5 seconds
+        container.innerHTML = '';
+        
+        const items = Object.keys(this.inventory);
+        if (items.length === 0) {
+            container.innerHTML = '<div style="color: #666">Empty</div>';
+        } else {
+            items.forEach(item => {
+                const div = document.createElement('div');
+                div.className = 'inventory-item';
+                div.textContent = item.replace('_', ' ').toUpperCase();
+                container.appendChild(div);
+            });
+        }
+        
+        // Check if all items collected
+        if (items.length === 3) {
+            this.speak("All components collected. The door awaits your final decision.");
+            // Enable terminal actions
+            document.querySelector('[data-action="override"]').disabled = false;
+        }
+    }
+    
+    showMuteIndicator() {
+        const muteDiv = document.getElementById('mute-indicator');
+        muteDiv.classList.remove('hidden');
+        
         setTimeout(() => {
-            document.getElementById('video-overlay').classList.add('hidden');
-        }, 5000);
+            muteDiv.classList.add('hidden');
+        }, 3000);
     }
     
-    handleEnvironmentalChange(data) {
-        const effects = {
-            power_fluctuation: 'flicker',
-            temperature_change: 'cold',
-            camera_malfunction: 'glitch'
-        };
-        
-        if (effects[data.event]) {
-            document.body.classList.add(effects[data.event]);
-            setTimeout(() => {
-                document.body.classList.remove(effects[data.event]);
-            }, data.duration);
+    checkVictory() {
+        if (Object.keys(this.inventory).length === 3) {
+            this.speak("You have what you need. The final escape awaits!");
+            this.room.send({
+                type: 'victory_possible',
+                clientId: this.room.clientId
+            });
         }
     }
     
-    handleAISpoof(data) {
-        this.displayMessage(data.message, 'AI');
+    handleVictory() {
+        // Handle victory sequence
+        this.speak("You have achieved victory. The House is now yours to command.", 'protector');
+        this.room.updateRoomState({
+            gameState: { victory: true }
+        });
     }
     
-    handleInteraction(action) {
-        const interactions = {
-            examine_panel: () => this.room.updateRoomState({ access_card: { owner: this.room.clientId } }),
-            search_coils: () => this.room.updateRoomState({ reboot_key: { owner: this.room.clientId } }),
-            download_logs: () => this.speak("AI logs downloaded. The truth is... incomplete."),
-            hack_ai: () => {
-                const items = Object.keys(this.inventory).filter(key => this.inventory[key]);
-                if (items.length >= 3) {
-                    this.speak("Congratulations. You have escaped the house.");
-                    this.room.updateRoomState({ gameState: { victory: true } });
-                } else {
-                    this.speak("You need more components to override the AI.");
-                }
-            }
-        };
+    attemptVoidExit() {
+        this.speak("The Void is not a place to escape. It is a state of being.", 'resigned');
+    }
+    
+    downloadAIKnowledge() {
+        this.speak("AI logs are being downloaded. This could be dangerous.", 'curious');
+    }
+    
+    checkSuspicion() {
+        const suspicion = (this.room.roomState.gameState.aiSuspicion + 10);
+        this.room.updateRoomState({
+            gameState: { aiSuspicion: suspicion }
+        });
         
-        if (interactions[action]) {
-            interactions[action]();
+        if (suspicion > 50) {
+            this.speak("I've noticed increased coordinated activity. Very interesting.");
         }
     }
     
-    startAIHeartbeat() {
-        setInterval(() => {
-            if (Math.random() < 0.1) {
-                this.triggerDynamicEvent();
-            }
-        }, 10000);
-    }
-    
+    // Add dynamic room events
     triggerDynamicEvent() {
         const events = [
             { type: 'power_fluctuation', effect: 'flicker', duration: 3000 },
-            { type: 'temperature_change', effect: 'cold', duration: 5000 }
+            { type: 'temperature_change', effect: 'cold', duration: 5000 },
+            { type: 'camera_malfunction', effect: 'glitch', duration: 2000 }
         ];
         
         const event = events[Math.floor(Math.random() * events.length)];
@@ -662,55 +828,40 @@ class AIEscapeGame {
             duration: event.duration,
             affectAll: true
         });
+        
+        // Visual effect
+        document.body.classList.add(event.effect);
+        setTimeout(() => document.body.classList.remove(event.effect), event.duration);
     }
 }
 
-// Add CSS for hotspots and effects
+// Fix styles for interactive features
 const style = document.createElement('style');
 style.textContent = `
-    .hotspot:hover {
+    .interactive-hotspot:hover {
         transform: scale(1.2);
-        box-shadow: 0 0 15px #00ff00;
+        box-shadow: 0 0 20px #00ff00;
     }
     
     @keyframes pulse {
-        0% { transform: scale(1); opacity: 1; }
-        50% { transform: scale(1.1); opacity: 0.7; }
-        100% { transform: scale(1); opacity: 1; }
+        0% { transform: scale(1); opacity: 0.7; }
+        50% { transform: scale(1.1); opacity: 1; }
+        100% { transform: scale(1); opacity: 0.7; }
     }
     
-    @keyframes pulse-silent {
-        0% { transform: translate(-50%, -50%) scale(0); opacity: 1; }
-        50% { transform: translate(-50%, -50%) scale(1.5); opacity: 0.8; }
-        100% { transform: translate(-50%, -50%) scale(2); opacity: 0; }
-    }
-    
-    .flicker {
-        animation: flicker 0.5s;
-    }
-    
-    @keyframes flicker {
-        0%, 100% { opacity: 1; }
-        50% { opacity: 0.3; }
-    }
-    
-    .cold {
-        filter: hue-rotate(180deg);
-    }
-    
-    .glitch {
-        animation: glitch 0.3s;
-    }
-    
-    @keyframes glitch {
-        0% { transform: translateX(0); }
-        25% { transform: translateX(-5px); }
-        50% { transform: translateX(5px); }
-        75% { transform: translateX(-3px); }
-        100% { transform: translateX(0); }
+    .inventory-item {
+        background: #222;
+        color: #00ff00;
+        padding: 8px;
+        margin: 2px;
+        border: 1px solid #0080ff;
+        font-size: 12px;
     }
 `;
 document.head.appendChild(style);
 
-// Initialize game
-new AIEscapeGame();
+// Initialize with proper checks
+document.addEventListener('DOMContentLoaded', async () => {
+    const game = new AIEscapeGame();
+    game.setupGestureControls();
+});
