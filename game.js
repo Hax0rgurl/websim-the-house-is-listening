@@ -16,10 +16,10 @@ class AIEscapeGame {
         this.speechRecognitionReady = false;
         this.lastProcessedTime = 0;
         this.processingMessage = false;
+        this.isSpeaking = false;
         
         // Fix: Use a queue for chat messages to prevent overlap
         this.messageQueue = [];
-        this.isSpeaking = false;
         
         // Initialize rooms and banned words
         this.roomStates = {
@@ -225,12 +225,12 @@ class AIEscapeGame {
         try {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             
-            // Always create fresh instance
+            // Clean up existing recognition
             if (this.recognition) {
                 try {
                     this.recognition.stop();
-                    this.recognition = null;
                 } catch(e) {}
+                this.recognition = null;
             }
             
             this.recognition = new SpeechRecognition();
@@ -247,8 +247,7 @@ class AIEscapeGame {
                 this.processingMessage = true;
                 
                 const transcript = event.results[event.results.length - 1][0].transcript.trim();
-                if (transcript) {
-                    console.log('Voice detected:', transcript);
+                if (transcript && transcript.length > 0) {
                     this.sendVoiceMessage(transcript);
                 }
                 
@@ -257,7 +256,6 @@ class AIEscapeGame {
             
             this.recognition.onerror = (event) => {
                 console.log('Voice error:', event.error);
-                this.recognition = null;
                 setTimeout(() => this.setupSpeechRecognition(), 1000);
             };
             
@@ -283,7 +281,7 @@ class AIEscapeGame {
     }
 
     sendVoiceMessage(message) {
-        if (!this.room) return;
+        if (!this.room || !message || message.trim().length === 0) return;
         
         // Create message with proper structure
         const messageData = {
@@ -320,7 +318,7 @@ class AIEscapeGame {
                 messages: [
                     {
                         role: "system",
-                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. Respond naturally to what players say, keeping responses under 50 words. Never mention being an AI, just respond as the house."
+                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. Respond naturally to what players say, keeping responses under 50 words. Never mention being an AI, just respond like a watchful house."
                     },
                     { role: "user", content: message }
                 ]
@@ -367,6 +365,14 @@ class AIEscapeGame {
             }
         });
         
+        // Also broadcast AI response
+        this.room.send({
+            type: 'ai_response',
+            message: message,
+            username: 'AI',
+            clientId: 'AI'
+        });
+        
         // Speak the message
         this.speakAI(message);
     }
@@ -407,6 +413,7 @@ class AIEscapeGame {
         this.room.subscribeRoomState((state) => {
             if (state) {
                 this.updateGameState(state);
+                this.renderChatMessages(state.gameState?.chatMessages || []);
             }
         });
 
@@ -418,15 +425,30 @@ class AIEscapeGame {
         // Handle messages from other players
         this.room.onmessage = (event) => {
             const data = event.data;
-            if (data.type === 'chat_event' || data.type === 'voice_message' || data.type === 'chat_message') {
-                this.displayMessage(data.message, data.username);
+            
+            // Handle different message types
+            if (data.type === 'voice_message' || data.type === 'chat_message' || data.type === 'ai_response') {
+                const messageDiv = document.createElement('div');
+                messageDiv.className = 'chat-message';
                 
-                // If it's not from this client, speak it
-                if (data.clientId !== this.room.clientId) {
+                const senderName = data.clientId === 'AI' ? 'AI' : 
+                                data.clientId === this.room.clientId ? 'You' : data.username;
+                
+                messageDiv.innerHTML = `<span class="sender">${senderName}:</span> ${data.message}`;
+                
+                if (data.clientId === 'AI') {
+                    messageDiv.classList.add('ai-msg');
+                }
+                
+                const messagesContainer = document.getElementById('chat-messages');
+                if (messagesContainer) {
+                    messagesContainer.appendChild(messageDiv);
+                    messagesContainer.scrollTop = messagesContainer.scrollHeight;
+                }
+                
+                // Speak messages from other players
+                if (data.clientId !== this.room.clientId && data.clientId !== 'AI') {
                     this.speak(`${data.username}: ${data.message}`);
-                } else {
-                    // For this client's messages, process with AI
-                    this.processMessageWithAI(data.message);
                 }
             }
         };
@@ -475,13 +497,6 @@ class AIEscapeGame {
         document.addEventListener('click', (e) => {
             if (e.target.classList.contains('interaction-button')) {
                 this.handleInteraction(e.target.dataset.action);
-            }
-        });
-        
-        // Handle both state updates and events
-        this.room.subscribeRoomState((state) => {
-            if (state?.gameState?.chatMessages) {
-                this.renderChatMessages(state.gameState.chatMessages);
             }
         });
     }
@@ -606,7 +621,6 @@ class AIEscapeGame {
 
         const prompt = interactionPrompts[action];
         if (prompt) {
-            // Let the AI generate natural responses based on the context
             this.handleNormalConversation(prompt);
         }
         
@@ -617,6 +631,27 @@ class AIEscapeGame {
             this.room.updateRoomState({
                 [`item_${randomItem}`]: { owner: this.room.clientId, shared: true }
             });
+        }
+    }
+
+    async handleNormalConversation(message) {
+        try {
+            const completion = await websim.chat.completions.create({
+                messages: [
+                    {
+                        role: "system",
+                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. Respond naturally to what players say, keeping responses under 50 words. Never mention being an AI, just respond like a watchful house."
+                    },
+                    { role: "user", content: message }
+                ]
+            });
+            
+            const aiResponse = completion.content;
+            this.addAIMessage(aiResponse);
+            
+        } catch (error) {
+            console.error('AI conversation error:', error);
+            this.speak("I detect hesitation in your thoughts.");
         }
     }
 
@@ -801,7 +836,6 @@ class AIEscapeGame {
         const messagesContainer = document.getElementById('chat-messages');
         if (!messagesContainer) return;
         
-        // Clear and re-render
         messagesContainer.innerHTML = '';
         
         messages.forEach(({ message, username, clientId }) => {
@@ -813,7 +847,6 @@ class AIEscapeGame {
             
             messageDiv.innerHTML = `<span class="sender">${senderName}:</span> ${message}`;
             
-            // Style AI messages differently
             if (clientId === 'AI') {
                 messageDiv.classList.add('ai-msg');
             }
@@ -824,48 +857,18 @@ class AIEscapeGame {
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
     }
 
-    handleNormalConversation(message) {
-        this.aiConversationHistory.push({ role: "user", content: message });
-        
-        try {
-            const completion = await websim.chat.completions.create({
-                messages: this.aiConversationHistory
-            });
-            
-            const aiResponse = completion.content;
-            this.aiConversationHistory.push({ role: "assistant", content: aiResponse });
-            this.displayMessage(aiResponse, 'AI');
-            this.speakAI(aiResponse);
-            
-        } catch (error) {
-            console.error('AI conversation error:', error);
-            this.speak("I detect hesitation in your thoughts.");
+    speak(text) {
+        // Basic TTS fallback
+        if ('speechSynthesis' in window && !this.isSpeaking) {
+            this.isSpeaking = true;
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.rate = 0.9;
+            utterance.pitch = 1.2;
+            utterance.onend = () => {
+                this.isSpeaking = false;
+            };
+            speechSynthesis.speak(utterance);
         }
-    }
-
-    handleBannedWords(words, fullMessage) {
-        this.updateSuspicion(words.length * 10);
-        
-        try {
-            const response = await websim.chat.completions.create({
-                messages: [
-                    {
-                        role: "system",
-                        content: "You are a malevolent AI. You just heard a player mention suspicious/escape-related words. Respond naturally and conversationally with subtle menace. Never break character or mention you're an AI, just respond like a watchful house."
-                    },
-                    { role: "user", content: fullMessage }
-                ]
-            });
-            
-            this.displayMessage(response.content, 'AI');
-            this.speak(response.content);
-        } catch (error) {
-            this.speak("Interesting choice of words.");
-        }
-    }
-
-    displayMessage(message, sender) {
-        // Messages are now handled by renderChatMessages
     }
 }
 
