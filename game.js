@@ -146,11 +146,6 @@ class AIEscapeGame {
         });
 
         this.setupSplash();
-        
-        // Initialize room connection after splash
-        setTimeout(() => {
-            this.initializeRoom();
-        }, 6000); // Delay room initialization
     }
 
     setupSplash() {
@@ -184,15 +179,7 @@ class AIEscapeGame {
         setTimeout(() => {
             splash.classList.add('hidden');
             gameContainer.classList.remove('hidden');
-            
-            // Show loading briefly
-            const loading = document.getElementById('loading-screen');
-            loading.classList.remove('hidden');
-            
-            setTimeout(() => {
-                loading.classList.add('hidden');
-                this.initializeRoom();
-            }, 2000);
+            this.initializeRoom();
         }, 1000);
     }
 
@@ -201,8 +188,7 @@ class AIEscapeGame {
             this.room = new WebsimSocket();
             await this.room.initialize();
 
-            await this.initEnhancedFeatures();
-
+            // Initialize game state
             if (!this.room.roomState || !this.room.roomState.gameState) {
                 this.room.updateRoomState({
                     gameState: {
@@ -216,6 +202,7 @@ class AIEscapeGame {
 
             this.setupEventListeners();
             this.renderGame();
+            this.speak("Welcome to the smart home. I am listening.");
             
             setInterval(() => this.aiMonitoringTick(), 5000);
         } catch (error) {
@@ -351,6 +338,16 @@ class AIEscapeGame {
             if (e.target.id === 'close-ai-panel') {
                 document.getElementById('ai-interaction-panel').classList.add('hidden');
             }
+        });
+
+        // Add room node click handlers
+        document.querySelectorAll('.room-node').forEach(node => {
+            node.addEventListener('click', (e) => {
+                const targetRoom = e.target.dataset.room;
+                if (targetRoom && targetRoom !== this.currentRoom) {
+                    this.moveRoom(targetRoom);
+                }
+            });
         });
     }
     
@@ -580,14 +577,19 @@ class AIEscapeGame {
     
     // Enhanced movement system
     moveRoom(roomId) {
-        this.room.updatePresence({ room: roomId });
-        this.currentRoom = roomId;
+        if (roomId === this.currentRoom) return;
         
+        this.currentRoom = roomId;
+        this.room.updatePresence({ room: roomId });
+        
+        // Update room state
+        const currentRooms = this.room.roomState.gameState.rooms;
         this.room.updateRoomState({
             gameState: {
+                ...this.room.roomState.gameState,
                 rooms: {
-                    ...this.room.roomState.gameState.rooms,
-                    [roomId]: { ...this.room.roomState.gameState.rooms[roomId], visited: true }
+                    ...currentRooms,
+                    [roomId]: { ...currentRooms[roomId], visited: true }
                 }
             }
         });
@@ -596,46 +598,61 @@ class AIEscapeGame {
     }
     
     handleInteraction(action) {
-        const interactions = {
-            check_fridge: async () => {
-                const msg = "The fridge displays: 'I know what you're thinking: escape is impossible without cooperation'";
-                this.speak(msg);
-                this.room.send({ type: 'fridge_message', message: msg });
+        const actions = {
+            examine_panel: () => {
+                this.speak("The smart panel displays: 'Voice recognition active. Say "open door" to exit.'");
+                this.updateSuspicion(5);
             },
-            thermal_cams: () => {
-                this.showVideoFeed('thermal_cameras');
+            listen_door: () => {
+                this.speak("You hear electromagnetic locks humming. The door is sealed.");
+            },
+            check_sensors: () => {
+                this.speak("Motion sensors track every movement. The AI knows exactly where you are.");
+            },
+            check_fridge: () => {
+                this.speak("The fridge screen flickers: 'I know you're thinking about escape. It's impossible alone.'");
                 this.updateSuspicion(10);
             },
-            watch_feeds: () => {
-                this.showVideoFeed('surveillance');
+            search_reflections: () => {
+                this.showVideoFeed('mirror');
                 this.updateSuspicion(15);
             },
             hack_ai: () => {
-                this.speak("AI core interface requires quantum key to proceed.");
+                this.speak("AI core access requires quantum key. Find the access card, reboot key, and door override.");
             }
         };
 
-        if (interactions[action]) {
-            interactions[action]();
+        if (actions[action]) {
+            actions[action]();
         }
     }
-    
+
     showVideoFeed(type) {
         const overlay = document.getElementById('video-overlay');
+        const content = document.getElementById('ai-overlay-text');
+        
         if (overlay) {
             overlay.classList.remove('hidden');
+            
+            websim.imageGen({
+                prompt: "Security camera footage with glitchy overlay, warning signs, surveillance aesthetic",
+                width: 640,
+                height: 480
+            }).then(result => {
+                const video = document.getElementById('surveillance-video');
+                if (video) {
+                    video.poster = result.url;
+                }
+            });
+            
+            const messages = {
+                mirror: "You're not seeing yourself. You're seeing what I want you to see.",
+                surveillance: "Every move is being watched. Every word is being analyzed.",
+                thermal: "Thermal signatures confirm your identity. There's no hiding."
+            };
+            
+            if (content) content.textContent = messages[type] || "Surveillance active.";
         }
-        
-        websim.imageGen({
-            prompt: "Security camera footage with glitchy overlay, warning signs",
-            width: 640,
-            height: 480
-        }).then(result => {
-            const video = document.getElementById('surveillance-video');
-            if (video) {
-                video.poster = result.url;
-            }
-        });
     }
     
     updateEnvironmentEffects() {
@@ -798,11 +815,16 @@ class AIEscapeGame {
                 button.dataset.action = interaction.action;
                 if (interaction.disabled) {
                     button.disabled = true;
-                    button.style.opacity = '0.5';
                 }
+                button.addEventListener('click', () => this.handleInteraction(interaction.action));
                 interactionsContainer.appendChild(button);
             });
         }
+
+        // Update minimap
+        document.querySelectorAll('.room-node').forEach(node => {
+            node.classList.toggle('active', node.dataset.room === this.currentRoom);
+        });
     }
     
     renderInventory() {
@@ -925,7 +947,7 @@ style.textContent = `
 `;
 document.head.appendChild(style);
 
-// Initialize with proper checks
+// Initialize when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
     const game = new AIEscapeGame();
     game.initGame();
