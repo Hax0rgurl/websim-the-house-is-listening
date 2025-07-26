@@ -132,30 +132,95 @@ class AIEscapeGame {
             ]
         };
         
-        this.initGame();
+        this.splashHandled = false;
     }
 
     async initGame() {
-        this.room = new WebsimSocket();
-        await this.room.initialize();
+        // Wait for DOM to be ready
+        await new Promise(resolve => {
+            if (document.readyState === 'loading') {
+                document.addEventListener('DOMContentLoaded', resolve);
+            } else {
+                resolve();
+            }
+        });
 
-        await this.initEnhancedFeatures();
-
-        if (!this.room.roomState || !this.room.roomState.gameState) {
-            this.room.updateRoomState({
-                gameState: {
-                    aiSuspicion: 0,
-                    rooms: this.roomStates,
-                    victory: false,
-                    corruptedPlayers: []
-                }
-            });
-        }
-
-        this.setupEventListeners();
-        this.renderGame();
+        this.setupSplash();
         
-        setInterval(() => this.aiMonitoringTick(), 5000);
+        // Initialize room connection after splash
+        setTimeout(() => {
+            this.initializeRoom();
+        }, 6000); // Delay room initialization
+    }
+
+    setupSplash() {
+        const consentBtn = document.getElementById('consent-btn');
+        const countdown = document.getElementById('countdown');
+        let timeLeft = 5;
+
+        const timer = setInterval(() => {
+            timeLeft--;
+            countdown.textContent = timeLeft;
+            
+            if (timeLeft <= 0) {
+                clearInterval(timer);
+                consentBtn.disabled = false;
+                countdown.parentElement.style.display = 'none';
+            }
+        }, 1000);
+
+        consentBtn.addEventListener('click', () => {
+            this.startGame();
+        });
+    }
+
+    startGame() {
+        const splash = document.getElementById('splash-overlay');
+        const gameContainer = document.getElementById('game-container');
+        
+        splash.style.opacity = '0';
+        splash.style.transition = 'opacity 1s';
+        
+        setTimeout(() => {
+            splash.classList.add('hidden');
+            gameContainer.classList.remove('hidden');
+            
+            // Show loading briefly
+            const loading = document.getElementById('loading-screen');
+            loading.classList.remove('hidden');
+            
+            setTimeout(() => {
+                loading.classList.add('hidden');
+                this.initializeRoom();
+            }, 2000);
+        }, 1000);
+    }
+
+    async initializeRoom() {
+        try {
+            this.room = new WebsimSocket();
+            await this.room.initialize();
+
+            await this.initEnhancedFeatures();
+
+            if (!this.room.roomState || !this.room.roomState.gameState) {
+                this.room.updateRoomState({
+                    gameState: {
+                        aiSuspicion: 0,
+                        rooms: this.roomStates,
+                        victory: false,
+                        corruptedPlayers: []
+                    }
+                });
+            }
+
+            this.setupEventListeners();
+            this.renderGame();
+            
+            setInterval(() => this.aiMonitoringTick(), 5000);
+        } catch (error) {
+            console.error('Failed to connect:', error);
+        }
     }
 
     async initEnhancedFeatures() {
@@ -861,7 +926,7 @@ style.textContent = `
 document.head.appendChild(style);
 
 // Initialize with proper checks
-document.addEventListener('DOMContentLoaded', async () => {
+document.addEventListener('DOMContentLoaded', () => {
     const game = new AIEscapeGame();
-    game.setupGestureControls();
+    game.initGame();
 });

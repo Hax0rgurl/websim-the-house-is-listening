@@ -483,6 +483,127 @@ body.glitched #glitch-overlay {
     100% { transform: translateY(100%); }
 }
 
+#splash-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: #000;
+    color: #00ff00;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at center, #001122 0%, #000 100%);
+}
+
+.splash-active {
+    overflow: hidden;
+}
+
+#splash-container {
+    text-align: center;
+    max-width: 600px;
+    padding: 40px;
+    border: 2px solid #00ff00;
+    box-shadow: 0 0 30px #00ff0050;
+}
+
+#splash-title {
+    font-size: 48px;
+    margin-bottom: 30px;
+    color: #ff0080;
+    text-shadow: 0 0 20px #ff008080;
+    animation: title-glow 2s ease-in-out infinite alternate;
+}
+
+@keyframes title-glow {
+    from { text-shadow: 0 0 20px #ff008080; }
+    to { text-shadow: 0 0 40px #ff0080, 0 0 60px #ff0080; }
+}
+
+.splash-warning {
+    color: #ff0000;
+    font-size: 18px;
+    margin-bottom: 20px;
+    animation: pulse-red 1.5s ease-in-out infinite;
+}
+
+@keyframes pulse-red {
+    0% { opacity: 1; }
+    50% { opacity: 0.6; }
+    100% { opacity: 1; }
+}
+
+.splash-description {
+    font-size: 16px;
+    line-height: 1.6;
+    margin-bottom: 40px;
+    color: #cccccc;
+}
+
+#consent-section {
+    margin-top: 30px;
+}
+
+#consent-btn {
+    background: #000;
+    color: #00ff00;
+    border: 2px solid #00ff00;
+    padding: 20px 40px;
+    font-size: 18px;
+    font-family: 'Courier New', monospace;
+    cursor: pointer;
+    transition: all 0.3s;
+    text-transform: uppercase;
+}
+
+#consent-btn:hover:not(:disabled) {
+    background: #00ff00;
+    color: #000;
+    box-shadow: 0 0 30px #00ff00;
+}
+
+#consent-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+}
+
+#consent-timer {
+    margin-top: 15px;
+    font-size: 14px;
+    color: #666;
+}
+
+#countdown {
+    color: #ff0080;
+    font-weight: bold;
+}
+
+#loading-screen {
+    margin-top: 30px;
+}
+
+.loading-spinner {
+    width: 40px;
+    height: 40px;
+    border: 3px solid #00ff0030;
+    border-top: 3px solid #00ff00;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+    margin: 0 auto 20px;
+}
+
+@keyframes spin {
+    0% { transform: rotate(0deg); }
+    100% { transform: rotate(360deg); }
+}
+
+.hidden {
+    display: none !important;
+}
+
 @media (max-width: 768px) {
     #game-container {
         grid-template-columns: 1fr;
@@ -494,4 +615,3 @@ body.glitched #glitch-overlay {
         margin: 10px 0;
     }
 }
-

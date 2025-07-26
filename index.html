@@ -7,6 +7,33 @@
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+    <div id="splash-overlay" class="splash-active">
+        <div id="splash-container">
+            <h1 id="splash-title">THE HOUSE IS LISTENING</h1>
+            <div id="splash-content">
+                <p class="splash-warning">⚠️ This is a psychological experiment</p>
+                <p class="splash-description">
+                    You are entering a multiplayer escape room where an AI system is actively listening to your conversations. 
+                    <br><br>
+                    <strong>Rules:</strong><br>
+                    • The AI punishes forbidden words<br>
+                    • Work silently with others<br>
+                    • Say "I understand" to begin
+                </p>
+                <div id="consent-section">
+                    <button id="consent-btn" disabled>I UNDERSTAND</button>
+                    <div id="consent-timer">
+                        <span id="countdown">5</span> seconds until consent button activates
+                    </div>
+                </div>
+            </div>
+            <div id="loading-screen" class="hidden">
+                <div class="loading-spinner"></div>
+                <p>Establishing connection to AI surveillance...</p>
+            </div>
+        </div>
+    </div>
+
     <div id="game-container">
         <div id="ai-status-bar">
             <div id="ai-avatar">
@@ -112,4 +139,3 @@
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
-
