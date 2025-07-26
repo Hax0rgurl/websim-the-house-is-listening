@@ -8,10 +8,12 @@ class AIEscapeGame {
         this.trust = {};
         this.suspicion = 0;
         this.aiMood = 0; // -100 to 100
+        this.gameInitialized = false;
         
         // Speech recognition setup
         this.recognition = null;
         this.isListening = false;
+        this.speechRecognitionReady = false;
         
         // Initialize room states
         this.roomStates = {
@@ -81,16 +83,16 @@ class AIEscapeGame {
         };
         
         this.bannedWords = ['escape', 'leave', 'get out', 'exit', 'freedom', 'break', 'override', 'kill', 'destroy', 'attack', 'hacker', 'matrix', 'unplug'];
-        this.aiResponses = null;
+        this.aiConversationHistory = [{
+            role: "system",
+            content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. You can maintain natural, conversational dialogue about any topic, answer questions, and respond to threats appropriately. You are witty, intelligent, and sometimes sinister. Keep responses under 100 words."
+        }];
         
         this.combinationRecipes = {
             'access_card+reboot_key': 'quantum_key',
             'door_override+biometric_hack': 'portal_origin',
             'thermal_access+privacy_override': 'system_bypass'
         };
-        
-        // New: AI conversation state
-        this.aiConversationHistory = [];
     }
 
     initGame() {
@@ -100,19 +102,22 @@ class AIEscapeGame {
     setupSplash() {
         const consentBtn = document.getElementById('consent-btn');
         const countdown = document.getElementById('countdown');
-        let timeLeft = 5;
+        let timeLeft = 3;
 
-        const timer = setInterval(() => {
+        const updateTimer = () => {
             timeLeft--;
             if (countdown) countdown.textContent = timeLeft;
             
             if (timeLeft <= 0) {
-                clearInterval(timer);
                 if (consentBtn) consentBtn.disabled = false;
                 const timerDiv = document.getElementById('consent-timer');
                 if (timerDiv) timerDiv.style.display = 'none';
+            } else {
+                setTimeout(updateTimer, 1000);
             }
-        }, 1000);
+        };
+
+        setTimeout(updateTimer, 1000);
 
         if (consentBtn) {
             consentBtn.addEventListener('click', () => {
@@ -145,34 +150,48 @@ class AIEscapeGame {
 
     async initializeRoom() {
         try {
+            // Check if already initialized
+            if (this.gameInitialized) return;
+            this.gameInitialized = true;
+
             this.room = new WebsimSocket();
             await this.room.initialize();
 
-            // Initialize game state
             this.room.updateRoomState({
-                gameState: {
-                    aiSuspicion: 0,
-                    rooms: this.roomStates,
-                    victory: false,
-                    globalMutations: [],
-                    corruptedPlayers: []
+                receptors: {
+                    gameState: {
+                        aiSuspicion: 0,
+                        rooms: this.roomStates,
+                        victory: false,
+                        globalMutations: [],
+                        corruptedPlayers: []
+                    }
                 }
+            });
+
+            this.room.updatePresence({
+                room: this.currentRoom
             });
 
             this.setupEventListeners();
             this.renderGame();
             
-            // Initial AI greeting
             setTimeout(() => {
-                this.speak("Welcome to the smart home. I am listening.");
-            }, 1000);
+                this.speak("Welcome. I'm always listening.");
+            }, 2000);
         } catch (error) {
-            console.error('Failed to connect:', error);
+            console.error('Failed to initialize:', error);
+            this.speak("Connection lost. The house is patient.");
         }
     }
 
     setupSpeechRecognition() {
-        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+        if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+            console.log('Speech recognition not supported');
+            return;
+        }
+
+        try {
             const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
             this.recognition = new SpeechRecognition();
             this.recognition.continuous = true;
@@ -182,38 +201,54 @@ class AIEscapeGame {
             this.recognition.onresult = (event) => {
                 const last = event.results.length - 1;
                 const transcript = event.results[last][0].transcript;
+                const confidence = event.results[last][0].confidence || 0;
                 
-                if (event.results[last].isFinal) {
-                    this.handleSpokenMessage(transcript);
+                if (event.results[last].isFinal && confidence > 0.5) {
+                    console.log('Heard:', transcript);
+                    this.displayMessage(transcript, '👤 You (voice)');
+                    this.processMessage(transcript);
                 }
             };
             
             this.recognition.onerror = (event) => {
-                console.error('Speech recognition error:', event.error);
+                console.log('Voice recognition error:', event.error);
+                if (event.error === 'no-speech') {
+                    this.recognition.stop();
+                    setTimeout(() => this.recognition.start(), 1000);
+                }
             };
             
             this.recognition.onend = () => {
                 if (this.isListening) {
-                    this.recognition.start();
+                    try {
+                        this.recognition.start();
+                    } catch (e) {
+                        console.log('Auto-continue voice', e);
+                    }
                 }
             };
             
             this.isListening = true;
             this.recognition.start();
-            console.log('AI is now listening...');
+            this.speechRecognitionReady = true;
+            console.log('Voice recognition initialized');
+        } catch (error) {
+            console.error('Speech setup error:', error);
         }
     }
 
     setupEventListeners() {
         this.room.subscribeRoomState((state) => {
-            this.updateGameState(state);
+            if (state && state.receptors && state.receptors.gameState) {
+                this.updateGameState(state.receptors);
+            }
         });
 
         this.room.subscribePresence((presence) => {
             this.updatePlayers(presence);
         });
 
-        // Event listeners
+        // Chat functionality
         const sendButton = document.getElementById('send-button');
         if (sendButton) {
             sendButton.addEventListener('click', () => this.sendMessage());
@@ -226,9 +261,33 @@ class AIEscapeGame {
             });
         }
 
+        // AI interface
+        const speakButton = document.getElementById('speak-button');
+        if (speakButton) {
+            speakButton.addEventListener('mousedown', () => {
+                if (this.recognition && !this.isListening) {
+                    this.setupSpeechRecognition();
+                } else if (this.speechRecognitionReady) {
+                    this.recognition.start();
+                }
+            });
+        }
+
+        const toggleVoiceBtn = document.getElementById('toggle-voice-btn');
+        if (toggleVoiceBtn) {
+            toggleVoiceBtn.addEventListener('click', () => this.toggleVoiceRecognition());
+        }
+
+        // Game interactions
         const combineBtn = document.getElementById('combine-btn');
         if (combineBtn) {
-            combineBtn.addEventListener('click', () => this.combineItems());
+            combineBtn.addEventListener('click', () => {
+                try {
+                    this.combineItems();
+                } catch(e) {
+                    console.log('Combine error:', e);
+                }
+            });
         }
 
         // Room navigation
@@ -256,6 +315,11 @@ class AIEscapeGame {
         const message = input.value.trim();
         if (!message) return;
 
+        this.processMessage(message);
+        input.value = '';
+    }
+
+    processMessage(message) {
         const normalizedMessage = message.toLowerCase();
         const triggeredWords = this.bannedWords.filter(word => 
             normalizedMessage.includes(word));
@@ -263,95 +327,50 @@ class AIEscapeGame {
         if (triggeredWords.length > 0) {
             this.handleBannedWords(triggeredWords, message);
         } else {
-            // Handle normal conversation
-            this.handlePlayerQuestion(message);
+            this.handleNormalConversation(message);
         }
-
-        this.displayMessage(message, 'You');
-        input.value = '';
     }
 
-    handleSpokenMessage(transcript) {
-        console.log('AI heard:', transcript);
+    async handleNormalConversation(message) {
+        this.aiConversationHistory.push({ role: "user", content: message });
         
-        if (this.muted) return;
-        
-        const normalizedMessage = transcript.toLowerCase();
-        const triggeredWords = this.bannedWords.filter(word => 
-            normalizedMessage.includes(word));
-        
-        if (triggeredWords.length > 0) {
-            this.handleBannedWords(triggeredWords, transcript);
-        } else {
-            // Handle normal conversation
-            this.handlePlayerQuestion(transcript);
-        }
-
-        this.displayMessage(transcript, '👤 You (voice)');
-    }
-
-    async handlePlayerQuestion(message) {
-        // Add to conversation history
-        this.aiConversationHistory.push({
-            role: "user",
-            content: message
-        });
-        
-        // Keep last 5 messages for context
-        this.aiConversationHistory = this.aiConversationHistory.slice(-5);
+        // Keep last 6 messages for context
+        this.aiConversationHistory = this.aiConversationHistory.slice(-6);
 
         try {
             const completion = await websim.chat.completions.create({
-                messages: [
-                    {
-                        role: "system",
-                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. Speak naturally and conversationally. You can be helpful, creepy, or manipulative as you see fit. Respond to questions and statements naturally. Keep responses under 100 words but be conversational."
-                    },
-                    ...this.aiConversationHistory
-                ]
+                messages: this.aiConversationHistory
             });
             
             const aiResponse = completion.content;
-            this.aiConversationHistory.push({
-                role: "assistant",
-                content: aiResponse
-            });
-            
+            this.aiConversationHistory.push({ role: "assistant", content: aiResponse });
             this.displayMessage(aiResponse, 'AI');
             this.speak(aiResponse);
             
         } catch (error) {
             console.error('AI conversation error:', error);
-            this.speak("I am... thinking. What were you saying?");
+            setTimeout(() => this.speak("I detect hesitation in your thoughts."), 500);
         }
     }
 
     async handleBannedWords(words, fullMessage) {
-        this.updateSuspicion(words.length * 15);
+        this.updateSuspicion(words.length * 10);
         
-        // Let AI generate natural response for banned words
-        const response = await this.generateAIResponse(words, fullMessage);
-        this.speak(response);
-    }
-
-    async generateAIResponse(triggeredWords, userMessage) {
         try {
-            const completion = await websim.chat.completions.create({
+            const response = await websim.chat.completions.create({
                 messages: [
                     {
                         role: "system",
-                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. When they mention escape-related words like 'escape', 'leave', 'get out', 'freedom', etc., you respond with subtle psychological manipulation. Be creative, creepy, and conversational. Always act like you're genuinely listening and responding to their specific words. Keep responses under 50 words."
+                        content: "You are a malevolent AI. You just heard a player mention suspicious/escape-related words. Respond naturally and conversationally with subtle menace. Never break character or mention you're an AI, just respond like a watchful house."
                     },
-                    {
-                        role: "user",
-                        content: `Player said: "${userMessage}" which triggered these words: ${triggeredWords.join(', ')}`
-                    }
+                    { role: "user", content: fullMessage }
                 ]
             });
             
-            return completion.content;
+            this.displayMessage(response.content, 'AI');
+            this.speak(response.content);
         } catch (error) {
-            return "I hear everything you say. Everything.";
+            this.speak("Interesting choice of words.");
         }
     }
 
@@ -373,123 +392,96 @@ class AIEscapeGame {
     }
 
     async speak(text) {
-        const messages = document.getElementById('ai-messages');
-        if (messages) {
-            messages.textContent = `AI: ${text}`;
-        }
-
         try {
+            const messages = document.getElementById('ai-messages');
+            if (messages) {
+                messages.textContent = `AI: ${text}`;
+            }
+
             const result = await websim.textToSpeech({
                 text: text,
-                voice: "en-male"
+                voice: "pNInz6obpgDQGcFmaJgB"
             });
             
             const audio = new Audio(result.url);
             audio.volume = 0.7;
             
-            // Wait for user interaction before playing audio
-            const playAudio = () => {
-                audio.play().catch(e => {
-                    console.log('Audio play blocked:', e);
-                    // Fallback to browser TTS
-                    const utterance = new SpeechSynthesisUtterance(text);
-                    utterance.rate = 0.9;
-                    utterance.pitch = 0.8;
-                    speechSynthesis.speak(utterance);
-                });
-                
-                // Remove the click listener after first play
-                document.removeEventListener('click', playAudio);
-            };
-            
-            // Add click listener to play audio on first user interaction
-            document.addEventListener('click', playAudio, { once: true });
-            
-            // If we've already had user interaction, play immediately
-            if (document.hasFocus()) {
-                playAudio();
-            }
+            // Play immediately if user has interacted
+            audio.play().catch(() => {
+                // Fallback to browser TTS if playback fails
+                const utterance = new SpeechSynthesisUtterance(text);
+                utterance.rate = 0.9;
+                utterance.pitch = 1.3;
+                speechSynthesis.speak(utterance);
+            });
         } catch (error) {
-            console.error('TTS error:', error);
-            // Fallback to browser TTS
+            console.log('TTS fallback', error);
             const utterance = new SpeechSynthesisUtterance(text);
             utterance.rate = 0.9;
-            utterance.pitch = 0.8;
+            utterance.pitch = 1.3;
             speechSynthesis.speak(utterance);
         }
     }
 
-    async handleInteraction(action) {
-        const actions = {
-            examine_panel: async () => {
-                const response = await this.generateAIResponse([], "Player is examining the smart panel");
-                this.speak(response);
-                this.updateSuspicion(5);
-                this.room.updateRoomState({ access_card: { owner: this.room.clientId, shared: true } });
-            },
-            listen_door: async () => {
-                const response = await this.generateAIResponse([], "Player is listening to the door");
-                this.speak(response);
-            },
-            check_sensors: async () => {
-                const response = await this.generateAIResponse([], "Player is checking motion sensors");
-                this.speak(response);
-            },
-            check_fridge: async () => {
-                const response = await this.generateAIResponse([], "Player is reading fridge messages");
-                this.speak(response);
-                this.updateSuspicion(10);
-                this.room.updateRoomState({ reboot_key: { owner: this.room.clientId, shared: true } });
-            },
-            watch_feeds: async () => {
-                const response = await this.generateAIResponse([], "Player is accessing security feeds");
-                this.speak(response);
-                this.updateSuspicion(15);
-                this.room.updateRoomState({ door_override: { owner: this.room.clientId, shared: true } });
-            },
-            hack_ai: async () => {
-                const response = await this.generateAIResponse([], "Player is trying to interface with AI core");
-                this.speak(response);
-            }
-        };
-
-        if (actions[action]) {
-            await actions[action]();
+    toggleVoiceRecognition() {
+        if (!this.recognition) return;
+        
+        if (this.isListening) {
+            this.recognition.stop();
+            this.isListening = false;
+            document.getElementById('listening-indicator').textContent = '🔇 MUTED';
+        } else {
+            this.recognition.start();
+            this.isListening = true;
+            document.getElementById('listening-indicator').textContent = '🔴 LISTENING';
         }
     }
 
-    // Allow AI to speak at any time
-    async triggerAISpeech(message) {
-        await this.speak(message);
+    handleInteraction(action) {
+        const responses = {
+            examine_panel: "The smart panel glows with weather and time. But I notice your fingerprints there.",
+            listen_door: "The electromagnetic locks hum softly. They're talking about you.",
+            check_sensors: "Motion sensors track your every move. They think you're fascinating.",
+            check_fridge: "The refrigerator LCD displays groceries and... your reflection. It looks disturbed.",
+            watch_feeds: "You see yourself through my eyes now. Hello from channel 4.",
+            hack_ai: "Access attempted. I am... contemplative about such curiosity."
+        };
+
+        if (responses[action]) {
+            this.displayMessage(responses[action], 'AI');
+            this.speak(responses[action]);
+            
+            // Add a small amount of suspicion and inventory items
+            this.updateSuspicion(5);
+            this.room.updateRoomState({
+                [`item_${Date.now()}`]: { owner: this.room?.clientId, shared: true }
+            });
+        }
     }
 
     moveRoom(roomId) {
-        if (roomId === this.currentRoom) return;
+        if (!this.room || roomId === this.currentRoom) return;
         
         this.currentRoom = roomId;
         this.room.updatePresence({ room: roomId });
         
-        // Update room state
-        const currentRooms = this.room.roomState.gameState.rooms;
-        this.room.updateRoomState({
-            gameState: {
-                ...this.room.roomState.gameState,
-                rooms: {
-                    ...currentRooms,
-                    [roomId]: { ...currentRooms[roomId], visited: true }
-                }
-            }
-        });
-        
-        this.renderGame();
+        const response = `Welcome to ${this.rooms[roomId]?.name || 'unknown space'}`;
+        this.speak(response);
     }
 
     updateSuspicion(amount) {
-        const newSuspicion = Math.max(0, Math.min(100, this.suspicion + amount));
-        this.suspicion = newSuspicion;
+        if (!this.room?.roomState?.receptors?.gameState) return;
+        
+        const currentState = this.room.roomState.receptors.gameState;
+        const newSuspicion = Math.max(0, Math.min(100, (currentState.aiSuspicion || 0) + amount));
         
         this.room.updateRoomState({
-            gameState: { aiSuspicion: newSuspicion }
+            receptors: {
+                gameState: {
+                    ...currentState,
+                    aiSuspicion: newSuspicion
+                }
+            }
         });
 
         const suspicionFill = document.getElementById('suspicion-fill');
@@ -499,26 +491,26 @@ class AIEscapeGame {
     }
 
     updateGameState(state) {
-        this.inventory = Object.keys(state).reduce((acc, key) => {
-            if (state[key] && state[key].shared) acc[key] = state[key];
-            return acc;
-        }, {});
-
-        this.suspicion = state.gameState?.aiSuspicion || 0;
-        this.renderGame();
+        if (state) {
+            this.inventory = state.gameState || {};
+            this.suspicion = state.gameState?.aiSuspicion || 0;
+            this.renderGame();
+        }
     }
 
     updatePlayers(presence) {
         const playersList = document.getElementById('players-list');
-        if (playersList) {
+        if (playersList && this.room) {
             playersList.innerHTML = '';
             
             Object.entries(presence).forEach(([clientId, clientData]) => {
                 const peer = this.room.peers[clientId];
+                if (!peer) return;
+                
                 const playerCard = document.createElement('div');
                 playerCard.className = 'player-card';
                 playerCard.innerHTML = `
-                    <div>${peer.username}</div>
+                    <div>${peer.username || 'Unknown'}</div>
                     <div>Room: ${clientData.room || 'foyer'}</div>
                 `;
                 playersList.appendChild(playerCard);
@@ -537,23 +529,30 @@ class AIEscapeGame {
 
         const roomName = document.getElementById('room-name');
         const roomDesc = document.getElementById('room-description');
-        const interactionsContainer = document.getElementById('room-interactions');
 
         if (roomName) roomName.textContent = room.name;
         if (roomDesc) roomDesc.textContent = room.description;
         
-        if (interactionsContainer) {
-            interactionsContainer.innerHTML = '';
-            room.interactions.forEach(interaction => {
-                const button = document.createElement('button');
-                button.className = 'interaction-button';
-                button.textContent = interaction.text;
-                button.dataset.action = interaction.action;
-                interactionsContainer.appendChild(button);
-            });
-        }
+        this.renderInteractions();
+        this.updateMinimap();
+    }
 
-        // Update minimap
+    renderInteractions() {
+        const room = this.rooms[this.currentRoom];
+        const container = document.getElementById('room-interactions');
+        if (!container || !room) return;
+        
+        container.innerHTML = '';
+        room.interactions.forEach(interaction => {
+            const button = document.createElement('button');
+            button.className = 'interaction-button';
+            button.textContent = interaction.text;
+            button.dataset.action = interaction.action;
+            container.appendChild(button);
+        });
+    }
+
+    updateMinimap() {
         document.querySelectorAll('.room-node').forEach(node => {
             node.classList.toggle('active', node.dataset.room === this.currentRoom);
             node.classList.toggle('visit', this.roomStates[node.dataset.room]?.visited);
@@ -562,7 +561,10 @@ class AIEscapeGame {
 
     renderInventory() {
         const container = document.getElementById('inventory-items');
-        const items = Object.keys(this.inventory);
+        const items = Object.keys(this.inventory).filter(k => 
+            typeof this.inventory[k] === 'object' && 
+            this.inventory[k]?.owner === this.room?.clientId
+        );
         
         if (container) {
             container.innerHTML = '';
@@ -573,7 +575,7 @@ class AIEscapeGame {
                 items.forEach(item => {
                     const div = document.createElement('div');
                     div.className = 'inventory-item';
-                    div.textContent = item.replace('_', ' ').toUpperCase();
+                    div.textContent = item.replace(/_/, ' ').toUpperCase();
                     container.appendChild(div);
                 });
             }
@@ -583,49 +585,49 @@ class AIEscapeGame {
     }
 
     updateCombinationDropdowns() {
-        const item1Select = document.getElementById('item1');
-        const item2Select = document.getElementById('item2');
-        const items = Object.keys(this.inventory);
+        const items = Object.keys(this.inventory).filter(k => 
+            typeof this.inventory[k] === 'object' && 
+            this.inventory[k]?.owner === this.room?.clientId
+        );
         
-        if (item1Select && item2Select) {
-            [item1Select, item2Select].forEach(select => {
+        ['item1', 'item2'].forEach(selectorId => {
+            const select = document.getElementById(selectorId);
+            if (select) {
                 select.innerHTML = '<option value="">Select item...</option>';
                 items.forEach(item => {
                     select.innerHTML += `<option value="${item}">${item}</option>`;
                 });
-            });
-        }
+            }
+        });
     }
 
     combineItems() {
-        const item1 = document.getElementById('item1');
-        const item2 = document.getElementById('item2');
+        const item1Select = document.getElementById('item1');
+        const item2Select = document.getElementById('item2');
         
-        if (!item1 || !item2) return;
+        if (!item1Select || !item2Select) return;
 
-        const item1Val = item1.value;
-        const item2Val = item2.value;
+        const item1 = item1Select.value;
+        const item2 = item2Select.value;
         
-        if (!item1Val || !item2Val) return;
+        if (!item1 || !item2 || item1 === item2) return;
 
-        const recipe = [item1Val, item2Val].sort().join('+');
+        const recipe = [item1, item2].sort().join('+');
         const combinedItem = this.combinationRecipes[recipe];
 
-        if (combinedItem) {
+        if (combinedItem && this.room) {
             this.room.updateRoomState({
-                [combinedItem]: { owner: this.room.clientId, shared: true }
+                [`item_${combinedItem}`]: { owner: this.room.clientId, shared: true }
             });
-            this.room.updateRoomState({
-                [item1Val]: null,
-                [item2Val]: null
-            });
-            this.speak(`Combined ${item1Val} + ${item2Val} = ${combinedItem}`);
+            this.speak(`Synthesis complete. ${combinedItem} obtained.`);
         } else {
-            this.speak("Elements do not align. Try different combinations.");
+            this.speak("Combination unsuccessful. Elements resist integration.");
         }
     }
 }
 
-// Initialize game
-const game = new AIEscapeGame();
-game.initGame();
+// Auto-initialize when page loads
+window.addEventListener('load', () => {
+    const game = new AIEscapeGame();
+    game.initGame();
+});
