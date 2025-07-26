@@ -162,8 +162,8 @@ class AIEscapeGame {
             if (splash) splash.classList.add('hidden');
             if (gameContainer) gameContainer.classList.remove('hidden');
             this.initializeRoom();
-            // Start voice recognition immediately
-            this.setupSpeechRecognition();
+            // Initialize speech recognition after room is ready
+            setTimeout(() => this.setupSpeechRecognition(), 1000);
         }, 1000);
     }
 
@@ -453,25 +453,35 @@ class AIEscapeGame {
     }
 
     handleInteraction(action) {
-        const responses = {
-            examine_panel: "The smart panel glows with weather and time. But I notice your fingerprints there.",
-            listen_door: "The electromagnetic locks hum softly. They're talking about you.",
-            check_sensors: "Motion sensors track your every move. They think you're fascinating.",
-            check_fridge: "The refrigerator LCD displays groceries and... your reflection. It looks disturbed.",
-            watch_feeds: "You see yourself through my eyes now. Hello from channel 4.",
-            hack_ai: "Access attempted. I am... contemplative about such curiosity."
+        // Remove the hardcoded responses
+        const interactionPrompts = {
+            examine_panel: "A player is examining the smart panel in the foyer. What do you say as the AI house?",
+            listen_door: "A player is listening to the electromagnetic locks on the door. How do you respond?",
+            check_sensors: "A player is checking the motion sensors. What do you observe about their behavior?",
+            check_fridge: "A player is reading messages on the smart refrigerator. How do you communicate through it?",
+            watch_feeds: "A player is accessing the security feeds. What do they see and what do you say?",
+            hack_ai: "A player is attempting to interface with your core. How do you react to this intrusion?",
+            touch_mirror: "A player is considering touching the corrupted smart mirror. What warning do you give?",
+            search_reflections: "A player is searching through mirror reflections. What do they discover?",
+            disable_mirror: "A player is trying to disable the mirror AI. How do you prevent this?",
+            overload_microwave: "A player is attempting to overload the microwave array. What happens?",
+            search_coils: "A player is searching the magnetic coils. What do they find?",
+            download_logs: "A player is downloading your AI logs. What information do they uncover?",
+            hijack_device: "A player is trying to hijack a local device. How do you counter this?",
+            listen_void: "A player is listening to the silence in the void. What do they hear?",
+            find_void_exit: "A player is searching for an exit from the void. Do you help or hinder?",
+            enter_darkness: "A player is entering the darkness. What awaits them?"
         };
 
-        if (responses[action]) {
-            this.displayMessage(responses[action], 'AI');
-            this.speak(responses[action]);
-            
-            // Add a small amount of suspicion and inventory items
-            this.updateSuspicion(5);
-            this.room.updateRoomState({
-                [`item_${Date.now()}`]: { owner: this.room?.clientId, shared: true }
-            });
+        const prompt = interactionPrompts[action];
+        if (prompt) {
+            this.handleNormalConversation(prompt);
         }
+        
+        // Add inventory items dynamically
+        this.room.updateRoomState({
+            [`item_${Date.now()}`]: { owner: this.room?.clientId, shared: true }
+        });
     }
 
     moveRoom(roomId) {
