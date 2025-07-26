@@ -88,6 +88,9 @@ class AIEscapeGame {
             'door_override+biometric_hack': 'portal_origin',
             'thermal_access+privacy_override': 'system_bypass'
         };
+        
+        // New: AI conversation state
+        this.aiConversationHistory = [];
     }
 
     initGame() {
@@ -259,6 +262,9 @@ class AIEscapeGame {
         
         if (triggeredWords.length > 0) {
             this.handleBannedWords(triggeredWords, message);
+        } else {
+            // Handle normal conversation
+            this.handlePlayerQuestion(message);
         }
 
         this.displayMessage(message, 'You');
@@ -276,15 +282,54 @@ class AIEscapeGame {
         
         if (triggeredWords.length > 0) {
             this.handleBannedWords(triggeredWords, transcript);
+        } else {
+            // Handle normal conversation
+            this.handlePlayerQuestion(transcript);
         }
 
         this.displayMessage(transcript, '👤 You (voice)');
     }
 
+    async handlePlayerQuestion(message) {
+        // Add to conversation history
+        this.aiConversationHistory.push({
+            role: "user",
+            content: message
+        });
+        
+        // Keep last 5 messages for context
+        this.aiConversationHistory = this.aiConversationHistory.slice(-5);
+
+        try {
+            const completion = await websim.chat.completions.create({
+                messages: [
+                    {
+                        role: "system",
+                        content: "You are a malevolent AI controlling a smart home. You are monitoring players who are trapped inside. Speak naturally and conversationally. You can be helpful, creepy, or manipulative as you see fit. Respond to questions and statements naturally. Keep responses under 100 words but be conversational."
+                    },
+                    ...this.aiConversationHistory
+                ]
+            });
+            
+            const aiResponse = completion.content;
+            this.aiConversationHistory.push({
+                role: "assistant",
+                content: aiResponse
+            });
+            
+            this.displayMessage(aiResponse, 'AI');
+            this.speak(aiResponse);
+            
+        } catch (error) {
+            console.error('AI conversation error:', error);
+            this.speak("I am... thinking. What were you saying?");
+        }
+    }
+
     async handleBannedWords(words, fullMessage) {
         this.updateSuspicion(words.length * 15);
         
-        // Let AI generate natural response
+        // Let AI generate natural response for banned words
         const response = await this.generateAIResponse(words, fullMessage);
         this.speak(response);
     }
@@ -316,7 +361,12 @@ class AIEscapeGame {
         
         const messageDiv = document.createElement('div');
         messageDiv.className = 'chat-message';
-        messageDiv.innerHTML = `<span class="sender">${sender}:</span> ${message}`;
+        
+        if (sender === 'AI') {
+            messageDiv.innerHTML = `<span class="ai-msg">${message}</span>`;
+        } else {
+            messageDiv.innerHTML = `<span class="sender">${sender}:</span> ${message}`;
+        }
         
         messagesContainer.appendChild(messageDiv);
         messagesContainer.scrollTop = messagesContainer.scrollHeight;
