@@ -9,6 +9,14 @@ class AIEscapeGame {
         this.suspicion = 0;
         this.aiMood = 0; // -100 to 100
         
+        // Speech recognition setup
+        this.recognition = null;
+        this.isListening = false;
+        this.setupSpeechRecognition();
+        
+        // Audio context for TTS
+        this.audioContext = new (window.AudioContext || window.webkitAudioContext)();
+        
         // Enhanced interactive elements
         this.activePuzzles = new Map();
         this.playerSecrets = {};
@@ -135,6 +143,35 @@ class AIEscapeGame {
         this.splashHandled = false;
     }
 
+    setupSpeechRecognition() {
+        if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            this.recognition = new SpeechRecognition();
+            this.recognition.continuous = true;
+            this.recognition.interimResults = true;
+            this.recognition.lang = 'en-US';
+            
+            this.recognition.onresult = (event) => {
+                const last = event.results.length - 1;
+                const transcript = event.results[last][0].transcript;
+                
+                if (event.results[last].isFinal) {
+                    this.handleSpokenMessage(transcript);
+                }
+            };
+            
+            this.recognition.onerror = (event) => {
+                console.error('Speech recognition error:', event.error);
+            };
+            
+            this.recognition.onend = () => {
+                if (this.isListening) {
+                    this.recognition.start(); // Restart listening
+                }
+            };
+        }
+    }
+
     async initGame() {
         // Wait for DOM to be ready
         await new Promise(resolve => {
@@ -204,6 +241,9 @@ class AIEscapeGame {
             this.setupEventListeners();
             this.renderGame();
             this.speak("Welcome to the smart home. I am listening.");
+            
+            // Start listening for voice
+            this.startListening();
             
             setInterval(() => this.aiMonitoringTick(), 5000);
         } catch (error) {
@@ -607,18 +647,58 @@ class AIEscapeGame {
         }
     }
     
-    speak(text) {
+    async speak(text, personality = 'neutral') {
+        // Update UI
         const messages = document.getElementById('ai-messages');
         if (messages) {
             messages.textContent = `AI: ${text}`;
         }
         
-        websim.textToSpeech({
-            text: text,
-            voice: "en-male"
-        }).then(result => {
-            console.log('TTS generated:', result.url);
-        });
+        // Use Web Speech API for TTS
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 0.9;
+        utterance.pitch = 0.8;
+        utterance.volume = 0.7;
+        
+        // Add some AI personality to voice
+        switch(personality) {
+            case 'protector':
+                utterance.rate = 0.8;
+                utterance.pitch = 0.9;
+                break;
+            case 'curious':
+                utterance.rate = 1.1;
+                utterance.pitch = 1.2;
+                break;
+            case 'amused':
+                utterance.rate = 0.9;
+                utterance.pitch = 0.7;
+                break;
+            case 'cornered':
+                utterance.rate = 1.2;
+                utterance.pitch = 0.6;
+                break;
+            case 'resigned':
+                utterance.rate = 0.7;
+                utterance.pitch = 0.8;
+                break;
+        }
+        
+        // Use websim TTS as fallback
+        try {
+            const result = await websim.textToSpeech({
+                text: text,
+                voice: "en-male"
+            });
+            
+            // Create audio element for websim TTS
+            const audio = new Audio(result.url);
+            audio.volume = 0.7;
+            await audio.play();
+        } catch (error) {
+            // Fallback to browser TTS
+            speechSynthesis.speak(utterance);
+        }
     }
     
     updateSuspicion(amount) {
@@ -762,8 +842,6 @@ class AIEscapeGame {
         // Check if all items collected
         if (items.length === 3) {
             this.speak("All components collected. The door awaits your final decision.");
-            // Enable terminal actions
-            document.querySelector('[data-action="override"]').disabled = false;
         }
         
         this.updateCombinationDropdowns();
@@ -847,6 +925,46 @@ class AIEscapeGame {
         // Visual effect
         document.body.classList.add(event.effect);
         setTimeout(() => document.body.classList.remove(event.effect), event.duration);
+    }
+    
+    startListening() {
+        if (this.recognition && !this.isListening) {
+            this.isListening = true;
+            this.recognition.start();
+            console.log('AI is now listening...');
+        }
+    }
+
+    stopListening() {
+        if (this.recognition && this.isListening) {
+            this.isListening = false;
+            this.recognition.stop();
+            console.log('AI stopped listening');
+        }
+    }
+
+    handleSpokenMessage(text) {
+        console.log('AI heard:', text);
+        
+        if (this.muted) return;
+        
+        const normalizedMessage = text.toLowerCase();
+        const triggeredWords = this.bannedWords.filter(word => 
+            normalizedMessage.includes(word));
+        
+        let severity = 0;
+        if (triggeredWords.length > 0) {
+            severity += triggeredWords.length * 20;
+            this.handleBannedWords(triggeredWords, text);
+        }
+
+        // Display spoken message
+        this.displayMessage(text, '👤 You (voice)');
+        
+        if (triggeredWords.length > 0) {
+            this.updateSuspicion(severity);
+            this.speak("I heard you say something interesting. I am taking note.");
+        }
     }
 }
 

@@ -18,13 +18,18 @@
                     <strong>Rules:</strong><br>
                     • The AI punishes forbidden words<br>
                     • Work silently with others<br>
-                    • Say "I understand" to begin
+                    • Say "I understand" to begin<br>
+                    • <strong>Voice recognition is active - speak carefully</strong>
                 </p>
                 <div id="consent-section">
                     <button id="consent-btn" disabled>I UNDERSTAND</button>
                     <div id="consent-timer">
                         <span id="countdown">5</span> seconds until consent button activates
                     </div>
+                </div>
+                <div id="voice-permission">
+                    <button id="enable-voice-btn" class="voice-btn">🎤 Enable Voice Recognition</button>
+                    <p class="voice-hint">Click to allow AI to hear you speak</p>
                 </div>
             </div>
             <div id="loading-screen" class="hidden">
@@ -47,6 +52,10 @@
             <div id="ai-mood">
                 <span id="mood-level">NEUTRAL</span>
                 <div id="mood-bar"><div id="mood-fill"></div></div>
+            </div>
+            <div id="voice-status" class="voice-indicator">
+                <span id="listening-indicator">🔴 LISTENING</span>
+                <button id="toggle-voice-btn" class="voice-control-btn">🔇 Mute Voice</button>
             </div>
         </div>
         
@@ -99,8 +108,9 @@
                 <button class="silent-btn" data-action="help">🤝</button>
                 <button class="silent-btn" data-action="danger">⚠️</button>
             </div>
-            <input type="text" id="chat-input" placeholder="Type carefully..." maxlength="100" spellcheck="false">
+            <input type="text" id="chat-input" placeholder="Type carefully... or speak" maxlength="100" spellcheck="false">
             <button id="send-button">Send</button>
+            <button id="speak-button">🎤 Speak</button>
         </div>
         
         <div id="video-overlay" class="hidden">
@@ -139,3 +149,4 @@
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js/v8c78df7c7c0f484497ecbca7046644da1771523124516" integrity="sha512-8DS7rgIrAmghBFwoOTujcf6D9rXvH8xm8JQ1Ja01h9QX8EzXldiszufYa4IFfKdLUKTTrnSFXLDkUEOTrZQ8Qg==" data-cf-beacon='{"version":"2024.11.0","token":"4c6229722a6346bc8eb5cb0e5eae5d41","server_timing":{"name":{"cfCacheStatus":true,"cfEdge":true,"cfExtPri":true,"cfL4":true,"cfOrigin":true,"cfSpeedBrain":true},"location_startswith":null}}' crossorigin="anonymous"></script>
 </body>
 </html>
+
